@@ -264,6 +264,19 @@ struct AppShell: View {
             // Don't strand the user on a tab that needs a valid model.
             if !valid, !selection.isEnabled(store) { select(.designer) }
         }
+        // Keep the neck built whichever tab is open, so the step strip, Guitar and Pocket
+        // are right from launch. NeckStore skips a rebuild when nothing has changed.
+        .onAppear { buildNeck() }
+        .onChange(of: project.neck) { _ in buildNeck() }
+        .onChange(of: store.meshVersion) { _ in buildNeck() }
+        .onChange(of: store.errors) { _ in buildNeck() }
+        .onChange(of: store.markers.strings) { _ in buildNeck() }
+        .onChange(of: project.body.shape) { _ in buildNeck() }
+    }
+
+    private func buildNeck() {
+        neckStore.update(board: store.params, boardErrors: store.errors, neck: project.neck,
+                         strings: store.markers.strings, body: project.body.shape)
     }
 
     private func select(_ tab: AppTab) {
