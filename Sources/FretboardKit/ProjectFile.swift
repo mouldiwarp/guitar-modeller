@@ -24,6 +24,8 @@ public struct ProjectFile: Codable, Equatable, Sendable {
     public var neck = NeckParameters()
     /// The neck pocket job for the body.
     public var pocket = NeckPocketSettings()
+    /// The body shape. Files from before body shapes get none.
+    public var body = BodySettings()
 
     public init() {}
 
