@@ -14,7 +14,9 @@ func opColor(_ op: CutOperation) -> NSColor {
     case .inlayFinish: return NSColor(srgbRed: 0x9B / 255, green: 0xD8 / 255, blue: 0x6A / 255, alpha: 1)
     case .nutSlot: return NSColor(srgbRed: 0xE0 / 255, green: 0x6C / 255, blue: 0x75 / 255, alpha: 1)
     case .fretSlots: return NSColor(srgbRed: 0xC6 / 255, green: 0x8C / 255, blue: 0xF0 / 255, alpha: 1)    // violet
-        case .finishChamfer: return NSColor(srgbRed: 0x6F / 255, green: 0xD3 / 255, blue: 0xC0 / 255, alpha: 1)    // teal
+    case .finishChamfer: return NSColor(srgbRed: 0x6F / 255, green: 0xD3 / 255, blue: 0xC0 / 255, alpha: 1)    // teal
+    case .pocketClear: return NSColor(srgbRed: 0xC5 / 255, green: 0xA0 / 255, blue: 0x59 / 255, alpha: 1)
+    case .pocketFinish: return NSColor(srgbRed: 0x9B / 255, green: 0xD8 / 255, blue: 0x6A / 255, alpha: 1)
     }
 }
 

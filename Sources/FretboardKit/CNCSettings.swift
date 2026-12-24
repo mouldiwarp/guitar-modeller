@@ -198,6 +198,7 @@ public enum CutOperation: Int, CaseIterable, Sendable, Identifiable {
     case dotPocket, inlayClear, inlayFinish
     case nutSlot, fretSlots
     case finishChamfer
+    case pocketClear, pocketFinish
     public var id: Int { rawValue }
     public var title: String {
         switch self {
@@ -211,6 +212,8 @@ public enum CutOperation: Int, CaseIterable, Sendable, Identifiable {
         case .nutSlot: return "Nut slot"
         case .fretSlots: return "Fret slots"
         case .finishChamfer: return "Finish end chamfer"
+        case .pocketClear: return "Clear neck pocket"
+        case .pocketFinish: return "Finish neck pocket walls"
         }
     }
 }

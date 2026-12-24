@@ -22,6 +22,8 @@ public struct ProjectFile: Codable, Equatable, Sendable {
     public var image: SourceImage?
     /// The neck. Files without it (from Fretboard Modeller 1.x) get the default neck; 1.x ignores it.
     public var neck = NeckParameters()
+    /// The neck pocket job for the body.
+    public var pocket = NeckPocketSettings()
 
     public init() {}
 

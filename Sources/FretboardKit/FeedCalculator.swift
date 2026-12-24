@@ -148,3 +148,16 @@ extension InlayCutSettings {
         plungeFeed = FeedCalculator.plunge(forFeed: xyFeed)
     }
 }
+
+extension NeckPocketSettings {
+    public func check(_ cnc: CNCSettings) -> FeedCalculator.Check? {
+        FeedCalculator.check(tool: "Pocket bit", diameter: bitDiameter, flutes: flutes, feed: feed,
+                             cutterRPM: spindleRPM > 0 ? spindleRPM : cnc.spindleRPM, cnc: cnc)
+    }
+    public mutating func calculateFeeds(_ cnc: CNCSettings) {
+        let rpm = spindleRPM > 0 ? spindleRPM : cnc.spindleRPM
+        feed = FeedCalculator.feed(diameter: bitDiameter, flutes: flutes, cutterRPM: rpm, cnc: cnc)
+        finishFeed = FeedCalculator.feed(diameter: bitDiameter, flutes: flutes, cutterRPM: rpm, cnc: cnc, loadFactor: 0.7)
+        plungeFeed = FeedCalculator.plunge(forFeed: feed)
+    }
+}

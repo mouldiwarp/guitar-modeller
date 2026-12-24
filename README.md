@@ -2,7 +2,7 @@
 
 A native macOS app (SwiftUI + SceneKit) for making guitar necks and fretboards. The fretboard and the neck are separate parts that are designed to match: the neck takes the board's scale, frets, widths, thickness, nut style and truss-rod cutout from the Fretboard Designer, so they always fit together.
 
-Seven tabs in one window (⌘1 to ⌘7):
+Eight tabs in one window (⌘1 to ⌘8):
 
 1. **Fretboard Designer** – builds a dimensionally accurate fretboard solid, lets you inspect and measure it, and exports a binary STL (millimetres).
 2. **Markers** – plans fret dots and a custom 12th-fret inlay traced from an image, cuts them into the model and STL, and writes their own G-code files.
@@ -11,6 +11,7 @@ Seven tabs in one window (⌘1 to ⌘7):
 5. **Fret Template** – generates marker-hole G-code for the jig used to cut fret slots on a chop saw.
 6. **Fretboard Defaults** – starting values for the fretboard, the CNC jobs and the machine.
 7. **Neck Defaults** – starting values for the neck, plus the values it takes from the fretboard, shown locked.
+8. **Neck Pocket** (beside Neck Designer, ⌘8) – G-code to cut the matching neck pocket into a guitar body, a separate job, shown in a block of body wood with the neck sitting in it.
 
 Version 2.0 added the neck. Version 1.0 was released as **Fretboard Modeller** (tag `v1.0.0`); 2.0 opens its `.fretboard` projects and, on first launch, copies its saved defaults (the 1.x app and its files are left untouched).
 
@@ -54,6 +55,15 @@ The neck is modelled from the fretboard's own outline, so its width, scale, fret
 - **Truss rod:** none, **spoke wheel** at the heel (the wider, deeper adjuster end and a recess for the 20 mm wheel, only as deep as the fretboard's cutout, warning rather than blocking if the wheel won't fit) or **headstock** access. Rod length defaults from the scale (420–440 mm).
 - **Carbon fibre:** 0, 1 or 2 slots, with width, depth, spacing and end gaps.
 - **Export:** EXPORT NECK STL writes a watertight mesh (checked) in the same coordinates as the board.
+
+## Neck Pocket
+A separate job, on the body rather than the board blank, that cuts the pocket the neck's heel sits in.
+
+- **Work origin:** Z0 on the body surface, Y0 on the guitar's centre line, X0 where the square heel end of the fretboard sits (ignoring any spoke-wheel cutout). +X runs toward the neck.
+- **Depth:** automatic, so the top of the fretboard at its thickest point (the centre line at the heel) is 9 mm above the body; the 9 mm can be changed, or the depth typed in by hand (AUTO goes back).
+- **Shape and fit:** the neck's own outline, with heel corners at the board's corner radius, which a 6 mm bit cuts exactly. The **fit tolerance** (± per side) starts at 0, the calculated perfect fit with the walls exactly on the neck's outline; + makes the pocket larger and − smaller, to calibrate for your machine and bit (the corners change with it). The pocket runs from the heel end to the body edge (by default the length of the flat heel) and the passes run on past the edge.
+- **Cutting:** roughing in levels (3 mm by default), each ramped in from the open end, a zigzag and a pass round the walls leaving 0.25 mm of wood (fixed, and not a fit setting); then the walls finished level by level, climb milling (clockwise). An optional spring pass repeats the last wall pass.
+- **View:** a 45 mm block of body (changeable) with the pocket, the neck and board in place (NECK), see-through (X-RAY) and the cutter path (PATH). EXPORT POCKET G-CODE and SEND work as in the other tabs.
 
 ## Neck Defaults
 ![Neck Defaults](docs/img/neck-defaults.png)

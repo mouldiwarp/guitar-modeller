@@ -72,6 +72,7 @@ final class ProjectController: ObservableObject {
         p.trace = markers.trace
         p.image = markers.imageData.map { .init(name: markers.sourceName, png: $0) }
         p.neck = neck
+        p.pocket = pocket
         return p
     }
 
@@ -80,6 +81,7 @@ final class ProjectController: ObservableObject {
         model.params = p.params
         model.markers = p.markers
         neck = p.neck
+        pocket = p.pocket
         toolpath.settings = p.cnc
         toolpath.clear()
         // An inlay mode with no artwork would show nothing: start from the bundled default, which can be replaced.
@@ -92,11 +94,15 @@ final class ProjectController: ObservableObject {
         p.image = snapshot().image
         p.markers.inlay.artwork = model.markers.inlay.artwork
         p.neck = neck
+        p.pocket = pocket
         apply(p)
     }
 
     /// Replaces the neck's settings with the user's neck defaults.
-    func applyNeckDefaults() { neck = AppDefaults.shared.template.neck }
+    func applyNeckDefaults() {
+        neck = AppDefaults.shared.template.neck
+        pocket = AppDefaults.shared.template.pocket
+    }
 
     // MARK: Commands
 
@@ -109,8 +115,12 @@ final class ProjectController: ObservableObject {
 
     /// The neck's settings (saved with the project).
     @Published var neck = NeckParameters()
+    /// The neck pocket job (saved with the project).
+    @Published var pocket = NeckPocketSettings()
     /// Builds the neck mesh for the Neck tab.
     let neckStore = NeckStore()
+    /// Builds the neck pocket job for the Neck Pocket tab.
+    let pocketStore = PocketStore()
 
     func openWithPanel() {
         guard confirmDiscard(action: "opening another project") else { return }

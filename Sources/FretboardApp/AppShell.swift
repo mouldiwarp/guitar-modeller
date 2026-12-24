@@ -9,7 +9,7 @@ extension Notification.Name {
 /// content and (optionally) status; the shell, tab bar and View menu pick it up automatically.
 enum AppTab: String, CaseIterable, Identifiable {
     // The tab bar shows them in this order.
-    case designer, markers, toolpath, neck, template, settings, neckSettings
+    case designer, markers, toolpath, neck, pocket, template, settings, neckSettings
 
     var id: String { rawValue }
 
@@ -17,6 +17,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: "Fretboard Designer"
         case .neck: "Neck Designer"
+        case .pocket: "Neck Pocket"
         case .markers: "Markers"
         case .toolpath: "Toolpath"
         case .template: "Fret Template"
@@ -29,6 +30,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: "Parametric fretboard STL"
         case .neck: "Matching neck STL · beta"
+        case .pocket: "Body pocket G-code · separate job"
         case .markers: "Fret dots & 12th fret inlay"
         case .toolpath: "G-code · WorkBee Z1+ or FoxAlien XE-Pro Ultra"
         case .template: "Chop-saw jig · marker-hole G-code"
@@ -41,6 +43,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: "cube.transparent"
         case .neck: "guitars"
+        case .pocket: "square.dashed.inset.filled"
         case .markers: "circle.grid.2x1"
         case .toolpath: "scope"
         case .template: "ruler"
@@ -58,6 +61,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .template: "5"
         case .settings: "6"
         case .neckSettings: "7"
+        case .pocket: "8"
         }
     }
 
@@ -73,6 +77,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: DesignerView()
         case .neck: NeckView()
+        case .pocket: PocketView()
         case .markers: MarkersView()
         case .toolpath: ToolpathView()
         case .template: FretTemplateView()
@@ -86,6 +91,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: DesignerStatus()
         case .neck: NeckStatus()
+        case .pocket: PocketStatus()
         case .markers: MarkersStatus()
         case .toolpath: ToolpathStatus()
         case .template, .settings, .neckSettings: EmptyView()
@@ -108,7 +114,7 @@ struct AppShell: View {
     /// `--toolpath` or `--inlay-image <file>` start on that tab (development aids).
     static var launchTab: AppTab {
         let a = CommandLine.arguments
-        return a.contains("--neck-defaults") ? .neckSettings : a.contains("--neck") ? .neck : a.contains("--settings") ? .settings : a.contains("--toolpath") ? .toolpath : (a.contains("--inlay-image") ? .markers : .designer)
+        return a.contains("--neck-defaults") ? .neckSettings : a.contains("--pocket") ? .pocket : a.contains("--neck") ? .neck : a.contains("--settings") ? .settings : a.contains("--toolpath") ? .toolpath : (a.contains("--inlay-image") ? .markers : .designer)
     }
 
     var body: some View {
