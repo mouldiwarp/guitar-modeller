@@ -117,10 +117,12 @@ struct PocketView: View {
         .onChange(of: store.meshVersion) { _ in rebuild() }
         .onChange(of: store.errors) { _ in rebuild() }
         .onChange(of: store.markers.strings) { _ in rebuild() }
+        .onChange(of: project.body.shape) { _ in rebuild() }
     }
 
     private func rebuild() {
-        neckStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, strings: store.markers.strings)
+        neckStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, strings: store.markers.strings,
+                         body: project.body.shape)
         pocketStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, pocket: project.pocket, cnc: toolpathStore.settings)
     }
 }

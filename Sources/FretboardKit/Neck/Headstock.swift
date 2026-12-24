@@ -167,9 +167,10 @@ extension HeadstockLibrary {
 
 extension NeckModel {
     /// The neck for a board: its mesh and anything worth a warning. Falls back to the first shape if the chosen
-    /// headstock is missing (an imported sketch that was deleted, say), and says so.
+    /// headstock is missing (an imported sketch that was deleted, say), and says so. With a `body`, the heel's curve
+    /// follows the body's neck-end edge.
     public static func build(board: FretboardLayout, neck: NeckParameters, strings: StringSpacing = StringSpacing(),
-                             extra: [HeadstockShape] = [], maxEdge: Double = 2) throws -> (mesh: IndexedMesh, warnings: [String]) {
+                             extra: [HeadstockShape] = [], body: BodyShape? = nil, maxEdge: Double = 2) throws -> (mesh: IndexedMesh, warnings: [String]) {
         let shapes = HeadstockLibrary.all(board: board, neck: neck, extra: extra)
         var note: [String] = []
         let shape: HeadstockShape
@@ -177,7 +178,7 @@ extension NeckModel {
             shape = shapes[0]
             note.append("The headstock “\(neck.headstock)” was not found; showing \(shape.name).")
         }
-        var model = NeckModel(board: board, neck: neck, shape: shape, strings: strings)
+        var model = NeckModel(board: board, neck: neck, shape: shape, strings: strings, body: body)
         let m = try model.mesh(maxEdge: maxEdge)
         return (m, note + neck.spokeWheelWarnings(board: board.params) + model.warnings)
     }

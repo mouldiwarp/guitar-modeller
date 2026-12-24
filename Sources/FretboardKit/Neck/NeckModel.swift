@@ -32,7 +32,14 @@ public struct NeckModel {
     /// The strings, as laid out for the markers: an in-line headstock's posts are set from them.
     public let strings: StringSpacing
 
-    public init(board: FretboardLayout, neck: NeckParameters, shape: HeadstockShape, strings: StringSpacing = StringSpacing()) {
+    /// With a body: where the heel starts to curve, sampled across the neck (see `HeelEdge`). nil: no body, or no
+    /// usable edge, so the heel curves from `heelFlatEnd` right across.
+    public let heelEdge: HeelEdge?
+    /// The project has a body but its edge couldn't be used for the heel.
+    let bodyIgnored: Bool
+
+    public init(board: FretboardLayout, neck: NeckParameters, shape: HeadstockShape, strings: StringSpacing = StringSpacing(),
+                body: BodyShape? = nil) {
         self.board = board
         self.p = neck
         t = board.params.thickness
@@ -44,6 +51,18 @@ public struct NeckModel {
         var s = neck.headstockMirrored ? shape.mirrored() : shape
         if s.inlineTuners { s.holes = Self.posts(s.holes, board: board, strings: strings) }
         self.shape = s
+        if let body {
+            // Half-width to cover: the widest the carve gets anywhere in the heel area, plus a margin.
+            let reach = Self.heelFlatEnd(board: board, neck: neck) + max(1, neck.heelTransition) + HeelEdge.plausibleBeyond
+            let xs = Array(stride(from: 0.0, through: min(reach, board.xEnd), by: 5))
+            let hw = xs.map { max(1, board.outlineHalfWidth(at: $0)) }.max()! + 2
+            heelEdge = HeelEdge(body: body, halfWidth: hw, flatEnd: Self.heelFlatEnd(board: board, neck: neck),
+                                clearance: neck.heelBodyClearance)
+            bodyIgnored = heelEdge == nil
+        } else {
+            heelEdge = nil
+            bodyIgnored = false
+        }
         pockets = makePockets()
     }
 
@@ -219,11 +238,16 @@ public struct NeckModel {
     /// Flat bottom right across, so the bottom edges are sharp and straight.
     func heelDepth(_ x: Double, _ y: Double) -> Double { p.heelDepth - t }
 
+    /// Where the heel starts curving into the carve on the line along the neck at y: `heelFlatEnd` with no body;
+    /// with one, the body's neck-end edge on that line plus `heelBodyClearance`.
+    public func heelStart(_ y: Double) -> Double { heelEdge?.start(y) ?? heelFlatEnd }
+
     /// Depth of the back below z = 0 (positive).
     public func depth(_ x: Double, _ y: Double) -> Double {
         let carve = carveDepth(x, y)
-        // Heel: flat at full depth up to heelFlatEnd, then an S-curve into the carve over heelTransition.
-        let ht = (x - heelFlatEnd) / max(1, p.heelTransition)
+        // Heel: flat at full depth up to heelStart (heelFlatEnd, or past the body's edge), then an S-curve into the
+        // carve over heelTransition.
+        let ht = (x - heelStart(y)) / max(1, p.heelTransition)
         let w = 1 - Self.smooth(ht)
         let neck = carve + max(0, heelDepth(x, y) - carve) * w
         // Headstock.
@@ -317,6 +341,9 @@ public struct NeckModel {
         }
         if !probs.isEmpty { throw BuildError.problems(probs) }
         warnings = []
+        if bodyIgnored {
+            warnings.append("The body's neck end isn't across the heel (or is too far from it), so the heel doesn't follow the body: it curves from the flat heel length.")
+        }
 
         guard let chainUV = shape.chain() else {
             throw BuildError.headstock("The headstock shape “\(shape.name)” does not reach the nut end.")
