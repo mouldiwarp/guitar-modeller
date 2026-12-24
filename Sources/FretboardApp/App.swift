@@ -57,10 +57,20 @@ struct FretboardApp: App {
                 Button("Save As…") { project.saveAs() }.keyboardShortcut("s", modifiers: [.command, .shift])
             }
             CommandGroup(after: .sidebar) {
+                // Main steps, then the optional tools, then the defaults (the tab bar's order).
                 ForEach(AppTab.allCases) { tab in
-                    Button(tab.title) { NotificationCenter.default.post(name: .selectTab, object: tab) }
-                        .keyboardShortcut(tab.shortcut, modifiers: .command)
+                    if let prev = AppTab.allCases.firstIndex(of: tab).flatMap({ $0 > 0 ? AppTab.allCases[$0 - 1] : nil }),
+                       prev.group != tab.group { Divider() }
+                    Button(tab.step.map { "\($0.number) · \(tab.title)" } ?? tab.title) {
+                        NotificationCenter.default.post(name: .selectTab, object: tab)
+                    }
+                    .keyboardShortcut(tab.shortcut, modifiers: .command)
                 }
+                Divider()
+                Button("Previous Step") { NotificationCenter.default.post(name: .stepWorkflow, object: -1) }
+                    .keyboardShortcut("[", modifiers: .command)
+                Button("Next Step") { NotificationCenter.default.post(name: .stepWorkflow, object: 1) }
+                    .keyboardShortcut("]", modifiers: .command)
             }
         }
     }
