@@ -114,6 +114,19 @@ extension CNCSettings {
         nutSlot.plungeFeed = FeedCalculator.plunge(forFeed: nutSlot.feed)
         nutSlot.depthPerPass = min(0.5, max(0.1, (nutSlot.bitDiameter * 0.25 * 10).rounded() / 10))
     }
+
+    public var fretSlotCheck: FeedCalculator.Check? {
+        FeedCalculator.check(tool: "Fret slot bit", diameter: fretSlots.bitDiameter, flutes: fretSlots.flutes, feed: fretSlots.feed,
+                             cutterRPM: fretSlots.spindleRPM > 0 ? fretSlots.spindleRPM : spindleRPM, cnc: self)
+    }
+
+    public mutating func calculateFretSlotFeeds() {
+        // Full-width slotting with a tiny bit: back the load off by 20% and take passes of about 40% of the diameter.
+        fretSlots.feed = FeedCalculator.feed(diameter: fretSlots.bitDiameter, flutes: fretSlots.flutes,
+                                             cutterRPM: fretSlots.spindleRPM > 0 ? fretSlots.spindleRPM : spindleRPM, cnc: self, loadFactor: 0.8)
+        fretSlots.plungeFeed = FeedCalculator.plunge(forFeed: fretSlots.feed)
+        fretSlots.depthPerPass = max(0.05, (fretSlots.bitDiameter * 0.4 / 0.05).rounded() * 0.05)
+    }
 }
 
 extension DotCutSettings {

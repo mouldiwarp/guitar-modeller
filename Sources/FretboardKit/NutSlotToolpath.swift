@@ -45,6 +45,10 @@ public enum NutSlotToolpath {
         if n.bitDiameter > FretboardParameters.fenderNutExtension - 1 {
             e.append("The nut slot bit is too wide for the 10 mm board extension.")
         }
+        if params.fenderNut, n.bitDiameter > 0,
+           FretboardParameters.fenderNutExtension - max(0, params.fenderEndChamfer) - n.bitDiameter < 0.5 {
+            e.append("The end chamfer runs into the nut slot; shorten the chamfer or use a narrower slot bit.")
+        }
         if n.depth >= params.thickness - 0.5 { e.append("The nut slot must be at least 0.5 mm shallower than the board is thick.") }
         return e
     }
@@ -55,6 +59,10 @@ public enum NutSlotToolpath {
         var w: [String] = []
         if n.depthPerPass > lightPassLimit {
             w.append(String(format: "Nut slot passes of %.2f mm are heavy; use %.1f mm or less to avoid lips and splits at the board edges.", n.depthPerPass, lightPassLimit))
+        }
+        let wall = FretboardParameters.fenderNutExtension - max(0, params.fenderEndChamfer) - n.bitDiameter
+        if params.fenderNut, wall >= 0.5, wall < 1 {
+            w.append(String(format: "Only %.1f mm of full-height wall is left behind the nut slot before the end chamfer.", wall))
         }
         // The bit runs past the board edges at the channel floor. A tab there is at the bottom of the board.
         let floorAboveBottom = params.thickness - n.depth

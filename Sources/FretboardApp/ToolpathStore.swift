@@ -43,9 +43,13 @@ struct OperationSummary: Identifiable {
 
 @MainActor
 final class ToolpathStore: ObservableObject {
-    @Published var settings = CNCSettings() { didSet { model?.nutSlot = settings.nutSlot } }
-    /// The Designer model, which cuts the nut channel from these settings.
-    weak var model: ModelStore? { didSet { model?.nutSlot = settings.nutSlot } }
+    @Published var settings = CNCSettings() { didSet { syncModel() } }
+    /// The Designer model, which cuts the nut channel and fret slots from these settings.
+    weak var model: ModelStore? { didSet { syncModel() } }
+    private func syncModel() {
+        model?.nutSlot = settings.nutSlot
+        model?.fretSlots = settings.fretSlots.enabled ? settings.fretSlots : nil
+    }
     /// Highlight the Fender nut channel in the Designer and Toolpath views.
     @Published var showNutSlot = true
     @Published private(set) var toolpath: Toolpath?
@@ -53,6 +57,8 @@ final class ToolpathStore: ObservableObject {
     /// Board job G-code. When the board is Fender-style the nut slot is a separate file, `nutGcode`.
     @Published private(set) var gcode = ""
     @Published private(set) var nutGcode = ""
+    /// Fret slot job G-code (empty unless the fret slots are enabled).
+    @Published private(set) var fretGcode = ""
     @Published private(set) var summary: [OperationSummary] = []
     @Published private(set) var version = 0
     @Published private(set) var isGenerating = false
@@ -69,14 +75,16 @@ final class ToolpathStore: ObservableObject {
         isGenerating = true
         let s = settings
         Task {
-            let result = await Task.detached(priority: .userInitiated) { () -> (Toolpath, [Double], String, String, [OperationSummary]) in
+            let result = await Task.detached(priority: .userInitiated) { () -> (Toolpath, [Double], String, String, String, [OperationSummary]) in
                 let layout = FretboardLayout(params)
                 let board = ToolpathGenerator.generate(layout: layout, settings: s)
                 let text = GCodeWriter.write(board, params: params)
                 // The nut slot is its own job (own bit, own file) but is previewed and timed after the board job.
                 let nut = NutSlotToolpath.generate(layout: layout, settings: s)
+                let frets = FretSlotToolpath.generate(layout: layout, settings: s)
                 var tp = board
                 if let nut { tp.moves += nut.toolpath.moves }
+                if let frets { tp.moves += frets.toolpath.moves }
                 let times = tp.cumulativeTimes()
                 var sums: [OperationSummary] = []
                 for op in CutOperation.allCases {
@@ -91,9 +99,9 @@ final class ToolpathStore: ObservableObject {
                     }
                     if n > 0 { sums.append(OperationSummary(op: op, moves: n, seconds: secs, cutLength: len)) }
                 }
-                return (tp, times, text, nut?.gcode ?? "", sums)
+                return (tp, times, text, nut?.gcode ?? "", frets?.gcode ?? "", sums)
             }.value
-            toolpath = result.0; times = result.1; gcode = result.2; nutGcode = result.3; summary = result.4
+            toolpath = result.0; times = result.1; gcode = result.2; nutGcode = result.3; fretGcode = result.4; summary = result.5
             generatedParams = params; generatedSettings = s
             playback.reset(total: result.1.last ?? 0)
             version += 1
@@ -109,7 +117,7 @@ final class ToolpathStore: ObservableObject {
 
     /// Forgets the generated toolpath (for example after opening a project).
     func clear() {
-        toolpath = nil; times = []; gcode = ""; nutGcode = ""; summary = []
+        toolpath = nil; times = []; gcode = ""; nutGcode = ""; fretGcode = ""; summary = []
         generatedParams = nil; generatedSettings = nil
         playback.reset(total: 0)
         version += 1
@@ -123,21 +131,31 @@ final class ToolpathStore: ObservableObject {
         fileName(params).replacingOccurrences(of: ".nc", with: "_2_nut_slot.nc")
     }
 
-    /// The files to run in order: the board job, then (Fender) the nut slot after a tool change.
-    func jobFiles(params: FretboardParameters) -> [(name: String, content: String)] {
-        guard !nutGcode.isEmpty else { return [(Self.fileName(params), gcode)] }
-        return [(Self.fileName(params).replacingOccurrences(of: ".nc", with: "_1_board.nc"), gcode),
-                (Self.nutFileName(params), nutGcode)]
+    /// The jobs after the board job, in the order to run, each after a tool change.
+    private var followOnJobs: [(suffix: String, content: String)] {
+        [("nut_slot", nutGcode), ("fret_slots", fretGcode)].filter { !$0.1.isEmpty }
     }
+
+    /// The files to run in order: the board job, then the nut slot (Fender) and the fret slots, numbered.
+    func jobFiles(params: FretboardParameters) -> [(name: String, content: String)] {
+        let more = followOnJobs
+        guard !more.isEmpty else { return [(Self.fileName(params), gcode)] }
+        let base = Self.fileName(params)
+        return [(base.replacingOccurrences(of: ".nc", with: "_1_board.nc"), gcode)]
+            + more.enumerated().map { (base.replacingOccurrences(of: ".nc", with: "_\($0.offset + 2)_\($0.element.suffix).nc"), $0.element.content) }
+    }
+
+    /// Number of G-code files the export writes.
+    var fileCount: Int { 1 + followOnJobs.count }
 
     func exportGCode(params: FretboardParameters) {
         guard !gcode.isEmpty else { return }
-        if !nutGcode.isEmpty {
-            // Two jobs: write both into a folder, numbered in the order to run.
+        if fileCount > 1 {
+            // Several jobs: write them into a folder, numbered in the order to run.
             let panel = NSOpenPanel()
             panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.canCreateDirectories = true
-            panel.prompt = "Export Both"
-            panel.message = "Saves the board job and the nut slot job (run after a tool change) as two G-code files."
+            panel.prompt = fileCount == 2 ? "Export Both" : "Export \(fileCount) Files"
+            panel.message = "Saves the board job and the jobs to run after it (each after a tool change) as \(fileCount) numbered G-code files."
             guard panel.runModal() == .OK, let dir = panel.url else { return }
             do {
                 for f in jobFiles(params: params) { try f.content.write(to: dir.appendingPathComponent(f.name), atomically: true, encoding: .utf8) }

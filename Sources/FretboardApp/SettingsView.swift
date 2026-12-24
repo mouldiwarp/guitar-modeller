@@ -52,6 +52,7 @@ struct SettingsView: View {
         card("Machine") { cutter }
         card("Board cutter") { boardCutter }
         card("Fender nut slot") { nutSlot }
+        card("Fret slots") { fretSlots }
         card("SwarfGRBL") { controller }
     }
 
@@ -136,6 +137,7 @@ struct SettingsView: View {
             num("Radius at fret 1", P.appending(path: \.params.radiusFirstFretInches), "in")
             num("Radius at last fret", P.appending(path: \.params.radiusLastFretInches), "in")
             flag("Fender-style nut (10 mm past 0 fret)", P.appending(path: \.params.fenderNut))
+            num("Fender end chamfer length (0 = square)", P.appending(path: \.params.fenderEndChamfer))
             num("Wide-end corner Ø", P.appending(path: \.params.cornerDiameter))
         }
     }
@@ -152,6 +154,25 @@ struct SettingsView: View {
                 defaults.file.project.cnc.calculateNutSlotFeeds()
             }
             FeedAdvice(check: defaults.file.project.cnc.nutCheck)
+        }
+    }
+
+    private var fretSlots: some View {
+        Group {
+            flag("Cut fret slots", P.appending(path: \.cnc.fretSlots.enabled))
+            num("Slot width (path & model)", P.appending(path: \.cnc.fretSlots.kerf))
+            num("Bit fitted", P.appending(path: \.cnc.fretSlots.bitDiameter))
+            num("Fret tang depth", P.appending(path: \.cnc.fretSlots.tangDepth))
+            num("Sanding allowance", P.appending(path: \.cnc.fretSlots.sandingAllowance))
+            num("Stop from board edge", P.appending(path: \.cnc.fretSlots.edgeStop))
+            num("Depth per pass", P.appending(path: \.cnc.fretSlots.depthPerPass))
+            num("Slot feed", P.appending(path: \.cnc.fretSlots.feed), "mm/min")
+            num("Slot plunge feed", P.appending(path: \.cnc.fretSlots.plungeFeed), "mm/min")
+            rpm("Spindle speed (0 = as board)", P.appending(path: \.cnc.fretSlots.spindleRPM))
+            FeedCalculatorRow(flutes: Binding(get: { defaults.file.project.cnc.fretSlots.flutes }, set: { defaults.file.project.cnc.fretSlots.flutes = $0 })) {
+                defaults.file.project.cnc.calculateFretSlotFeeds()
+            }
+            FeedAdvice(check: defaults.file.project.cnc.fretSlotCheck)
         }
     }
 

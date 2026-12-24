@@ -81,6 +81,8 @@ public struct CNCSettings: Equatable, Sendable, Codable {
     public var outlineSpringPass = false
     /// The Fender-style nut channel, cut with its own bit as a second job.
     public var nutSlot = NutSlotSettings()
+    /// Optional fret slots, cut with a slitting bit as a further job.
+    public var fretSlots = FretSlotSettings()
     /// Board cutter speed (0 = the machine's maximum). GRBL spindles use S as rpm.
     public var spindleRPM = 0
 
@@ -89,7 +91,7 @@ public struct CNCSettings: Equatable, Sendable, Codable {
     /// Feeds for a board-job operation.
     public func stageFeed(_ op: CutOperation) -> StageFeed {
         switch op {
-        case .finishSurface: return finishFeed
+        case .finishSurface, .finishChamfer: return finishFeed
         case .finishOutline: return outlineFeed
         default: return roughFeed
         }
@@ -151,6 +153,7 @@ public struct CNCSettings: Equatable, Sendable, Codable {
         if safeZ <= 0 { e.append("Safe Z must be above the stock top.") }
         if abs(outlineTrim) > 1 || cutterRadius - outlineTrim <= 0 { e.append("Outline trim must be within ±1 mm.") }
         if params.fenderNut { e.append(contentsOf: NutSlotToolpath.validate(nutSlot, params: params)) }
+        e.append(contentsOf: FretSlotToolpath.validate(fretSlots, params: params))
         if trenchWidthFactor < 1 { e.append("Trench width must be at least one cutter diameter.") }
         if tabCount < 0 || tabWidth <= 0 || tabHeight <= 0 || tabHeight >= stockThickness - 1 {
             e.append("Tab settings are not valid.")
@@ -185,6 +188,7 @@ extension CNCSettings {
             w.append(String(format: "Only %.1f mm of blank at the %@; the roughing trench needs %.1f mm and will run off the blank.", m, name, need))
         }
         if params.fenderNut { w.append(contentsOf: NutSlotToolpath.warnings(nutSlot, params: params, cnc: self)) }
+        w.append(contentsOf: FretSlotToolpath.warnings(fretSlots, params: params))
         return w
     }
 }
@@ -192,7 +196,8 @@ extension CNCSettings {
 public enum CutOperation: Int, CaseIterable, Sendable, Identifiable {
     case roughSurface, roughOutline, finishSurface, finishOutline
     case dotPocket, inlayClear, inlayFinish
-    case nutSlot
+    case nutSlot, fretSlots
+    case finishChamfer
     public var id: Int { rawValue }
     public var title: String {
         switch self {
@@ -204,6 +209,8 @@ public enum CutOperation: Int, CaseIterable, Sendable, Identifiable {
         case .inlayClear: return "Clear inlay pocket"
         case .inlayFinish: return "Finish inlay walls"
         case .nutSlot: return "Nut slot"
+        case .fretSlots: return "Fret slots"
+        case .finishChamfer: return "Finish end chamfer"
         }
     }
 }

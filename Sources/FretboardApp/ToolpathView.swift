@@ -251,6 +251,30 @@ struct CNCSettingsPanel: View {
                                 unit: "rpm")
                 }
 
+                SectionLabel("Fret slots (own bit & file)").padding(.top, 4)
+                HStack(spacing: 4) {
+                    LatchButton(title: "OFF", on: !tp.settings.fretSlots.enabled) { tp.settings.fretSlots.enabled = false }
+                    LatchButton(title: "CUT FRET SLOTS", on: tp.settings.fretSlots.enabled) { tp.settings.fretSlots.enabled = true }
+                }
+                if tp.settings.fretSlots.enabled {
+                    NumberField(title: "Slot width (path & model)", value: $tp.settings.fretSlots.kerf)
+                    NumberField(title: "Bit fitted", value: $tp.settings.fretSlots.bitDiameter)
+                    NumberField(title: "Fret tang depth", value: $tp.settings.fretSlots.tangDepth)
+                    NumberField(title: "Sanding allowance", value: $tp.settings.fretSlots.sandingAllowance)
+                    NumberField(title: "Stop from board edge", value: $tp.settings.fretSlots.edgeStop)
+                    Text(String(format: "Slots %.2f mm deep below the surface, following the radius.", tp.settings.fretSlots.depth))
+                        .font(Theme.heading(10.5)).foregroundStyle(Theme.dim)
+                    NumberField(title: "Depth per pass", value: $tp.settings.fretSlots.depthPerPass)
+                    NumberField(title: "Slot feed", value: $tp.settings.fretSlots.feed, unit: "mm/min")
+                    NumberField(title: "Slot plunge", value: $tp.settings.fretSlots.plungeFeed, unit: "mm/min")
+                    LampStepper(title: "Bit flutes", value: $tp.settings.fretSlots.flutes, range: 1...6)
+                    LatchButton(title: "CALCULATE FRET SLOT FEEDS", on: false, height: 24) { tp.settings.calculateFretSlotFeeds() }
+                    FeedAdvice(check: tp.settings.fretSlotCheck)
+                    NumberField(title: "Spindle (0 = as board)", value: Binding(get: { Double(tp.settings.fretSlots.spindleRPM) },
+                                                                               set: { tp.settings.fretSlots.spindleRPM = max(0, Int($0)) }),
+                                unit: "rpm")
+                }
+
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
               }
@@ -275,7 +299,7 @@ struct CNCSettingsPanel: View {
                 HStack(spacing: 8) {
                     BigLampButton(title: tp.isGenerating ? "WORKING…" : "GENERATE", systemImage: "gearshape.2",
                                   enabled: errors.isEmpty && !tp.isGenerating) { tp.generate(params: store.params) }
-                    BigLampButton(title: tp.nutGcode.isEmpty ? "EXPORT" : "EXPORT 2 FILES", systemImage: "square.and.arrow.up", tint: Theme.haze,
+                    BigLampButton(title: tp.fileCount == 1 ? "EXPORT" : "EXPORT \(tp.fileCount) FILES", systemImage: "square.and.arrow.up", tint: Theme.haze,
                                   lit: false, enabled: tp.toolpath != nil && !tp.isStale(for: store.params)) {
                         tp.exportGCode(params: tp.generatedParams ?? store.params)
                     }
@@ -288,8 +312,8 @@ struct CNCSettingsPanel: View {
                     .help("Send to SwarfGRBL at \(GCodeHub.address)")
                 }
                 .padding(.top, 4)
-                if !tp.nutGcode.isEmpty {
-                    Text("Fender nut: two files. Run the board job, change to the nut slot bit, re-probe Z, then run the nut slot job.")
+                if tp.fileCount > 1 {
+                    Text("\(tp.fileCount) files. Run the board job first; before each later job (\([tp.nutGcode.isEmpty ? nil : "nut slot", tp.fretGcode.isEmpty ? nil : "fret slots"].compactMap { $0 }.joined(separator: ", then "))) change to its bit and re-probe Z.")
                         .font(Theme.heading(10.5)).foregroundStyle(Theme.dim)
                 }
             }

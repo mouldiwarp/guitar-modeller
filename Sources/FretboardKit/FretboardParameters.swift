@@ -19,6 +19,10 @@ public struct FretboardParameters: Equatable, Sendable, Codable {
     /// Fender-style nut: the board runs this far past the zero fret so a Fender nut can sit on it. A Gibson-style
     /// board (false) stops at the zero fret.
     public var fenderNut: Bool = false
+    /// Fender-style board only: length (mm, along the board) of the chamfer on the nut end. It runs from the board's
+    /// bottom edge at the end up to the top surface this far back, so the end leans back toward the nut and flows
+    /// into the headstock's step-down curve. 0 = a square end.
+    public var fenderEndChamfer: Double = 5.0
     public var radiusFirstFretInches: Double = 9.5
     public var radiusLastFretInches: Double = 14.0
     /// Thickest point of the board (on the centre line).
@@ -53,6 +57,9 @@ public struct FretboardParameters: Equatable, Sendable, Codable {
         }
         if !(1...40).contains(fretCount) { e.append("Fret count must be between 1 and 40.") }
         if thickness <= 0 { e.append("Thickness must be positive.") }
+        if fenderNut, !(0...(Self.fenderNutExtension - 1)).contains(fenderEndChamfer) {
+            e.append("The end chamfer must be between 0 and \(Int(Self.fenderNutExtension - 1)) mm long.")
+        }
         if cornerDiameter < 0 { e.append("Corner diameter cannot be negative.") }
         if radiusFirstFretInches <= 0 || radiusLastFretInches <= 0 {
             e.append("Fretboard radii must be positive.")

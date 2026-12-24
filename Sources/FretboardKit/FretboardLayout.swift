@@ -80,11 +80,26 @@ public struct FretboardLayout: Sendable {
         return rLast + (rFirst - rLast) * t
     }
 
-    /// Height of the top surface. Peaks at `thickness` on the centre line.
+    /// Height of the top surface. Peaks at `thickness` on the centre line. On a Fender-style board the nut end is
+    /// chamfered: the surface drops along a plane from the top (`fenderEndChamfer` back from the end, on the centre
+    /// line) to the bottom edge at the end.
     public func topZ(x: Double, y: Double) -> Double {
         let r = surfaceRadius(at: x)
-        return params.thickness - (r - (r * r - y * y).squareRoot())
+        let z = params.thickness - (r - (r * r - y * y).squareRoot())
+        guard endChamferLength > 0, x > endChamferStartX else { return z }
+        return min(z, max(0, (xEnd - x) * endChamferSlope))
     }
+
+    /// Length of the nut-end chamfer (0 on a Gibson-style board or when it is turned off).
+    public var endChamferLength: Double {
+        params.fenderNut ? min(max(params.fenderEndChamfer, 0), params.nutThickness) : 0
+    }
+    /// Where the chamfer meets the top on the centre line; nearer the edges the surface is lower, so it meets nearer the end.
+    public var endChamferStartX: Double { xEnd - endChamferLength }
+    /// Rise per mm of the chamfer (tan of its angle from the bottom face).
+    public var endChamferSlope: Double { endChamferLength > 0 ? params.thickness / endChamferLength : 0 }
+    /// Angle of the chamfer from the bottom face, in degrees.
+    public var endChamferAngle: Double { atan(endChamferSlope) * 180 / .pi }
 
     /// Depth of the notch at the wide end (0 if no truss rod cutout).
     public var notchDepth: Double { params.hasSpokeWheelTrussRod ? params.cutoutDepth : 0 }

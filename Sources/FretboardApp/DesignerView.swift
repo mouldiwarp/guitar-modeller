@@ -93,6 +93,7 @@ struct ViewerPanel: View {
         ModelViewer(
             mesh: store.mesh,
             layout: store.layout,
+            slottedFrets: store.slottedFrets,
             meshVersion: store.meshVersion,
             preset: preset,
             presetToken: presetToken,
@@ -144,6 +145,13 @@ struct SetupPanel: View {
                 NumberField(title: "At last fret (wide)", value: $store.params.lastFretWidth)
                 LampCheck(text: "Fender-style nut", on: $store.params.fenderNut,
                           detail: store.params.fenderNut ? "Board extends 10 mm past the 0 fret" : "Gibson-style: board stops at the 0 fret")
+                if store.params.fenderNut {
+                    NumberField(title: "End chamfer length", value: $store.params.fenderEndChamfer)
+                    Text(FretboardLayout(store.params).endChamferLength > 0
+                         ? String(format: "%.0f° from the bottom, leaning back to the nut; 0 = square end", FretboardLayout(store.params).endChamferAngle)
+                         : "Square end")
+                        .font(Theme.heading(10.5)).foregroundStyle(Theme.dim)
+                }
 
                 SectionLabel("Surface radius").padding(.top, 4)
                 NumberField(title: "At first fret", value: $store.params.radiusFirstFretInches, unit: "in")

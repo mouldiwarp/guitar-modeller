@@ -110,6 +110,14 @@ public enum MeshBuilder {
         }
         var x = L.cornerTangentX
         while x < L.xEnd { xs.append(x); x += res.xStep }
+        // Fine slices where the end chamfer meets the curved top (a curve in plan), so the crease is crisp.
+        if L.endChamferLength > 0 {
+            let lowest = L.topZ(x: L.endChamferStartX, y: L.outlineHalfWidth(at: L.endChamferStartX))
+            let xLast = L.xEnd - max(0, lowest) / L.endChamferSlope
+            var c = L.endChamferStartX
+            while c < xLast { xs.append(c); c += 0.1 }
+            xs.append(xLast)
+        }
         xs = xs.filter { $0 >= 0 && $0 <= L.xEnd }.sorted()
         var out: [Double] = []
         for v in xs where out.last.map({ v - $0 > 1e-9 }) ?? true { out.append(v) }
@@ -235,7 +243,8 @@ public enum MeshBuilder {
 
         // Where the channel walls have no height (the floor above the surface near the edges) and under the walls on
         // the bottom, the vertical strips collapse to slivers whose corners weld together: drop them.
-        if channel != nil { tris = tris.filter { $0.x != $0.y && $0.y != $0.z && $0.z != $0.x } }
+        // The end chamfer comes down to the bottom at the board end, where the end wall has no height either.
+        if channel != nil || L.endChamferLength > 0 { tris = tris.filter { $0.x != $0.y && $0.y != $0.z && $0.z != $0.x } }
 
         var mesh = IndexedMesh()
         mesh.vertices = w.vertices

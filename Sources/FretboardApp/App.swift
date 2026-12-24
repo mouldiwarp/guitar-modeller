@@ -81,6 +81,10 @@ final class ModelStore: ObservableObject {
     @Published var inlayCutter: Double? { didSet { if inlayCutter != oldValue { scheduleRebuild() } } }
     /// Fender nut slot settings (from the Toolpath job): the channel is cut into the model and its STL.
     @Published var nutSlot: NutSlotSettings? { didSet { if nutSlot != oldValue { scheduleRebuild() } } }
+    /// Fret slot settings (from the Toolpath job): when enabled, the slots are cut into the model and its STL.
+    @Published var fretSlots: FretSlotSettings? { didSet { if fretSlots != oldValue { scheduleRebuild() } } }
+    /// Frets whose slots are cut into the current mesh (the viewer doesn't draw a fret line over them).
+    @Published private(set) var slottedFrets: Set<Int> = []
     /// Number of pockets in the current mesh.
     @Published private(set) var pocketCount = 0
     /// Increments each time a new mesh is applied, so the viewer knows to rebuild.
@@ -103,20 +107,21 @@ final class ModelStore: ObservableObject {
         let errs = p.validate()
         errors = errs
         guard errs.isEmpty else { return }
-        let mk = markers, cutter = inlayCutter, slot = nutSlot
+        let mk = markers, cutter = inlayCutter, slot = nutSlot, frets = fretSlots
         markerWarnings = mk.warnings(FretboardLayout(p))
         task = Task {
             try? await Task.sleep(nanoseconds: 120_000_000)
             if Task.isCancelled { return }
             // The inlay pocket is what the inlay cutter actually removes (tracing it takes a moment), so the
             // checks and the mesh are both worked out off the main thread.
-            let result = await Task.detached(priority: .userInitiated) { () -> (FretboardLayout, IndexedMesh, Measurements, [String], Int) in
+            let result = await Task.detached(priority: .userInitiated) { () -> (FretboardLayout, IndexedMesh, Measurements, [String], Int, Set<Int>) in
                 let l = FretboardLayout(p)
                 let all = mk.mode == .none ? [] : mk.pockets(l, inlayCutter: cutter)
                 let errs = mk.validate(l, inlayCutter: cutter, pockets: all)
                 let pockets = errs.isEmpty ? all : []
-                let m = MeshBuilder.build(l, pockets: pockets, nutSlot: slot)
-                return (l, m, Measurements(layout: l, mesh: m), errs, pockets.count)
+                let slots = frets.map { MeshBuilder.fretSlotCuts(l, $0, avoiding: pockets) } ?? []
+                let m = MeshBuilder.build(l, pockets: pockets + slots.map(\.pocket), nutSlot: slot)
+                return (l, m, Measurements(layout: l, mesh: m), errs, pockets.count, Set(slots.map(\.fret)))
             }.value
             if Task.isCancelled { return }
             layout = result.0
@@ -124,6 +129,7 @@ final class ModelStore: ObservableObject {
             measurements = result.2
             markerErrors = result.3
             pocketCount = result.4
+            slottedFrets = result.5
             meshVersion += 1
         }
     }

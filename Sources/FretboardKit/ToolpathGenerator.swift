@@ -126,7 +126,10 @@ public enum ToolpathGenerator {
         }
 
         /// Machine Z (top of stock = 0) for the cutter bottom.
-        func machineZ(_ x: Double, _ y: Double, allowance: Double) -> Double { tip(x, y) + allowance - T }
+        /// Never below the outline's floor skin: past the chamfered nut end the surface comes down to the board bottom.
+        func machineZ(_ x: Double, _ y: Double, allowance: Double) -> Double {
+            max(tip(x, y) + allowance - T, -T + s.outlineFloorAllowance)
+        }
 
         // MARK: Move helpers
 
@@ -171,6 +174,7 @@ public enum ToolpathGenerator {
             outlineRough()
             surfacePass(.finishSurface, allowance: 0, overlap: s.finishOverlap, layered: false,
                         reach: finishReach, dy: 0.25, tol: 0.002)
+            chamferFinish()
             outlineFinish()
             retract(.finishOutline)
             rapid(SIMD3(0, 0, s.safeZ), .finishOutline)
@@ -185,11 +189,20 @@ public enum ToolpathGenerator {
             // so the cutter enters and leaves in air rather than plunging into the blank.
             let x0 = max(-reach, s.stockMinX), x1 = min(L.xEnd + reach, s.stockMaxX)
             let n = max(1, Int(ceil((x1 - x0) / step)))
+            var stations = (0...n).map { x0 + (x1 - x0) * Double($0) / Double(n) }
+            // The end chamfer is steep: a flat cutter leaves a stair step per line, so the finish steps finely there.
+            if !layered, L.endChamferLength > 0 {
+                let c0 = max(x0, L.endChamferStartX - r), c1 = min(x1, L.xEnd + r)
+                stations = stations.filter { $0 < c0 || $0 > c1 }
+                var c = c0
+                while c < c1 { stations.append(c); c += Self.chamferStep }
+                stations.append(c1)
+                stations.sort()
+            }
 
             struct Line { var x: Double; var ys: [Double]; var zt: [Double] }
             var lines: [Line] = []
-            for i in 0...n {
-                let x = x0 + (x1 - x0) * Double(i) / Double(n)
+            for x in stations {
                 let ye = L.taperHalfWidth(at: min(max(x, 0), L.xEnd)) + reach
                 let yEnd = ye >= s.stockHalfWidth ? s.stockHalfWidth + r + 1 : ye
                 let m = max(2, Int(ceil(2 * yEnd / dy)))
@@ -239,6 +252,53 @@ public enum ToolpathGenerator {
                 retract(op)
                 prevLevel = level
             }
+        }
+
+        /// Step along the board of the surface finish across the end chamfer (mm). It leaves stair steps of about
+        /// step × slope, which the chamfer pass then takes off.
+        static let chamferStep = 0.5
+        /// Step across the board between the chamfer pass's ramps (mm). A flat cutter ramping along X leaves ridges of
+        /// only slope × (r − √(r² − (step/2)²)) between them: about 0.015 mm with a 6 mm cutter on a 54° chamfer.
+        static let chamferStepover = 0.5
+
+        // MARK: End chamfer (ramps along X)
+
+        /// The Fender end chamfer, finished with ramps up and down the slope (along X) side by side across the board,
+        /// so the flat cutter leaves only fine ridges instead of the stair steps of the cross-board raster.
+        mutating func chamferFinish() {
+            guard L.endChamferLength > 0 else { return }
+            let op = CutOperation.finishChamfer
+            let xa = L.endChamferStartX - r - 1      // on the finished top, clear of the chamfer
+            let xb = L.xEnd + r + 0.5                // the whole cutter past the end
+            let ye = L.taperHalfWidth(at: L.xEnd) + r + s.edgeMargin
+            let yEnd = min(ye, s.stockHalfWidth + r + 1)
+            let ny = max(2, Int(ceil(2 * yEnd / Self.chamferStepover)))
+            let nx = max(2, Int(ceil((xb - xa) / 0.1)))
+            var forward = true
+            var last: SIMD3<Double>?
+            for j in 0...ny {
+                let y = -yEnd + 2 * yEnd * Double(j) / Double(ny)
+                var raw: [SIMD2<Double>] = (0...nx).map { i in
+                    let x = xa + (xb - xa) * Double(i) / Double(nx)
+                    return SIMD2(x, machineZ(x, y, allowance: 0))
+                }
+                if !forward { raw.reverse() }
+                let path = Self.simplify(raw, tol: 0.002)
+                let first = SIMD3(path[0].x, y, path[0].y)
+                if let p = last, abs(p.x - first.x) < 1e-6 {
+                    // Step across at the end of the ramp, never lower than either line's end.
+                    let z = max(p.z, first.z)
+                    if p.z < z - 1e-9 { cut(SIMD3(p.x, p.y, z), op) }
+                    cut(SIMD3(first.x, first.y, z), op)
+                    if first.z < z - 1e-9 { cut(first, op) }
+                } else {
+                    enter(first, approachZ: first.z + 1, op)
+                }
+                for q in path.dropFirst() { cut(SIMD3(q.x, y, q.y), op) }
+                last = SIMD3(path[path.count - 1].x, y, path[path.count - 1].y)
+                forward.toggle()
+            }
+            retract(op)
         }
 
         /// Douglas-Peucker simplification of a (y, z) polyline.

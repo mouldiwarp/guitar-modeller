@@ -75,6 +75,8 @@ final class ZoomSCNView: SCNView {
 struct ModelViewer: NSViewRepresentable {
     let mesh: IndexedMesh
     let layout: FretboardLayout
+    /// Frets slotted in the mesh: no line is drawn over them, so the slot itself shows.
+    var slottedFrets: Set<Int> = []
     let meshVersion: Int
     let preset: ViewPreset
     let presetToken: Int
@@ -126,7 +128,7 @@ struct ModelViewer: NSViewRepresentable {
         c.picksBinding = $picks
 
         if c.builtVersion != meshVersion || c.builtOnce == false {
-            c.rebuild(mesh: mesh, layout: layout)
+            c.rebuild(mesh: mesh, layout: layout, slotted: slottedFrets)
             if !c.builtOnce { c.frame(preset: preset, layout: layout) }
             c.builtVersion = meshVersion
             c.builtOnce = true
@@ -193,11 +195,11 @@ struct ModelViewer: NSViewRepresentable {
             return node
         }
 
-        func rebuild(mesh: IndexedMesh, layout L: FretboardLayout) {
+        func rebuild(mesh: IndexedMesh, layout L: FretboardLayout, slotted: Set<Int> = []) {
             boardNode.geometry = Self.geometry(from: mesh)
             fretNode.childNodes.forEach { $0.removeFromParentNode() }
             dimNode.childNodes.forEach { $0.removeFromParentNode() }
-            addFrets(L)
+            addFrets(L, skipping: slotted)
             addDimensions(L)
         }
 
@@ -281,9 +283,9 @@ struct ModelViewer: NSViewRepresentable {
             return n
         }
 
-        func addFrets(_ L: FretboardLayout) {
+        func addFrets(_ L: FretboardLayout, skipping slotted: Set<Int> = []) {
             var segs: [(SIMD3<Double>, SIMD3<Double>)] = []
-            for n in 1...L.params.fretCount {
+            for n in 1...L.params.fretCount where !slotted.contains(n) {
                 let x = L.fretX(n)
                 let hw = L.taperHalfWidth(at: x)
                 let steps = 40
