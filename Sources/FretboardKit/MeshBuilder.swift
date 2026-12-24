@@ -122,8 +122,27 @@ public enum MeshBuilder {
     /// the cutout, and the centre strip that only exists beyond the cutout depth). Walls
     /// are generated from the boundary edges of the top surface, which guarantees a
     /// watertight result.
-    public static func build(_ L: FretboardLayout, pockets: [Pocket] = [], resolution res: MeshResolution = MeshResolution()) -> IndexedMesh {
-        let xs = sliceXs(L, res)
+    ///
+    /// `nutSlot`: on a Fender-style board, the nut channel is cut right across the top (zero fret to one bit width
+    /// beyond it, flat floor `depth` below the top on the centre line), as the nut slot job cuts it. Ignored on a
+    /// Gibson-style board or when the settings are invalid.
+    public static func build(_ L: FretboardLayout, pockets: [Pocket] = [], nutSlot: NutSlotSettings? = nil,
+                             resolution res: MeshResolution = MeshResolution()) -> IndexedMesh {
+        let channel = nutChannel(L, nutSlot)
+        var xs = sliceXs(L, res)
+        if let ch = channel {
+            xs = xs.filter { abs($0 - ch.x0) > 1e-6 && abs($0 - ch.x1) > 1e-6 } + [ch.x0, ch.x1]
+            xs.sort()
+        }
+        // Each slice is an X position and whether it lies on the channel floor. The channel's two walls are a pair of
+        // slices at the same X, one on the surface and one on the floor, so the grid between them stands vertical.
+        var slices: [(x: Double, floor: Bool)] = []
+        for x in xs {
+            guard let ch = channel else { slices.append((x, false)); continue }
+            if abs(x - ch.x0) < 1e-9 { slices += [(x, false), (x, true)] }
+            else if abs(x - ch.x1) < 1e-9 { slices += [(x, true), (x, false)] }
+            else { slices.append((x, x > ch.x0 && x < ch.x1)) }
+        }
         let cm = L.notchBackHalfWidth   // seam half-width beyond the cutout / flat back wall
         let hwMax = xs.map { L.outlineHalfWidth(at: $0) }.max() ?? cm + 1
         let nl = max(2, Int(ceil((hwMax - cm) / res.yStep)))
@@ -131,10 +150,13 @@ public enum MeshBuilder {
         let notch = L.notchDepth
 
         var w = Welder()
-        func pt(_ x: Double, _ y: Double) -> SIMD3<Double> { SIMD3(x, y, L.topZ(x: x, y: y)) }
+        func pt(_ x: Double, _ y: Double, _ floor: Bool) -> SIMD3<Double> {
+            let z = L.topZ(x: x, y: y)
+            return SIMD3(x, y, floor ? min(z, channel?.z ?? z) : z)
+        }
 
         var left: [[Int32]] = [], right: [[Int32]] = [], mid: [[Int32]] = []
-        for x in xs {
+        for (x, fl) in slices {
             let hw = L.outlineHalfWidth(at: x)
             let c = L.notchHalfWidth(at: x)
             var l: [Int32] = [], r: [Int32] = []
@@ -142,15 +164,15 @@ public enum MeshBuilder {
                 let t = Double(j) / Double(nl)
                 let yl = j == nl ? -c : -hw + (hw - c) * t
                 let yr = j == 0 ? c : c + (hw - c) * t
-                l.append(w.index(pt(x, yl)))
-                r.append(w.index(pt(x, yr)))
+                l.append(w.index(pt(x, yl, fl)))
+                r.append(w.index(pt(x, yr, fl)))
             }
             left.append(l); right.append(r)
             if x >= notch - 1e-9 {
                 var row: [Int32] = []
                 for k in 0...m {
                     let y = k == 0 ? -cm : (k == m ? cm : -cm + 2 * cm * Double(k) / Double(m))
-                    row.append(w.index(pt(x, y)))
+                    row.append(w.index(pt(x, y, fl)))
                 }
                 mid.append(row)
             }
@@ -211,9 +233,20 @@ public enum MeshBuilder {
             tris = newTop + tris[top.count...]
         }
 
+        // Where the channel walls have no height (the floor above the surface near the edges) and under the walls on
+        // the bottom, the vertical strips collapse to slivers whose corners weld together: drop them.
+        if channel != nil { tris = tris.filter { $0.x != $0.y && $0.y != $0.z && $0.z != $0.x } }
+
         var mesh = IndexedMesh()
         mesh.vertices = w.vertices
         mesh.triangles = tris
         return mesh
+    }
+
+    /// The Fender nut channel in board coordinates: X from the zero fret to one bit width beyond, floor height.
+    static func nutChannel(_ L: FretboardLayout, _ n: NutSlotSettings?) -> (x0: Double, x1: Double, z: Double)? {
+        guard let n, L.params.fenderNut, NutSlotToolpath.validate(n, params: L.params).isEmpty else { return nil }
+        let x1 = min(L.xNut + n.bitDiameter, L.xEnd - 0.5)
+        return (L.xNut, x1, L.params.thickness - n.depth)
     }
 }

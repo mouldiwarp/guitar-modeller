@@ -80,8 +80,6 @@ struct ModelViewer: NSViewRepresentable {
     let presetToken: Int
     let showFrets: Bool
     let showDimensions: Bool
-    /// Fender-style nut channel to highlight on the board (nil = Gibson, or hidden).
-    var nutSlot: NutSlotSettings? = nil
     @Binding var picks: [SIMD3<Double>]
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -138,7 +136,6 @@ struct ModelViewer: NSViewRepresentable {
             c.frame(preset: preset, layout: layout)
         }
         c.fretNode.isHidden = !showFrets
-        c.updateSlot(layout: layout, bit: nutSlot?.bitDiameter, key: meshVersion)
         c.dimNode.isHidden = !showDimensions
         c.updatePicks(picks)
     }
@@ -152,10 +149,8 @@ struct ModelViewer: NSViewRepresentable {
         let fretNode = SCNNode()
         let dimNode = SCNNode()
         let pickNode = SCNNode()
-        let slotNode = SCNNode()
         let cameraNode = SCNNode()
         weak var view: ZoomSCNView?
-        var slotKey = ""
         var picksBinding: Binding<[SIMD3<Double>]>?
         var builtVersion = -1
         var builtOnce = false
@@ -163,16 +158,7 @@ struct ModelViewer: NSViewRepresentable {
 
         override init() {
             super.init()
-            [boardNode, fretNode, slotNode, dimNode, pickNode].forEach { modelNode.addChildNode($0) }
-        }
-
-        /// Rebuilds the nut channel highlight when the board or the bit changes; removes it when there is none.
-        func updateSlot(layout L: FretboardLayout, bit: Double?, key: Int) {
-            let k = bit.map { "\(key)|\($0)" } ?? ""
-            guard k != slotKey else { return }
-            slotKey = k
-            slotNode.childNodes.forEach { $0.removeFromParentNode() }
-            if let bit { slotNode.addChildNode(Self.nutSlotStrip(L, bit: bit)) }
+            [boardNode, fretNode, dimNode, pickNode].forEach { modelNode.addChildNode($0) }
         }
 
         static let slotColor = NSColor(srgbRed: 0xE0 / 255, green: 0x6C / 255, blue: 0x75 / 255, alpha: 1)

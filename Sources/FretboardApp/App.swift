@@ -79,6 +79,8 @@ final class ModelStore: ObservableObject {
     @Published private(set) var markerWarnings: [String] = []
     /// Diameter of the inlay cutter: the inlay's clearance checks use what it can actually cut.
     @Published var inlayCutter: Double? { didSet { if inlayCutter != oldValue { scheduleRebuild() } } }
+    /// Fender nut slot settings (from the Toolpath job): the channel is cut into the model and its STL.
+    @Published var nutSlot: NutSlotSettings? { didSet { if nutSlot != oldValue { scheduleRebuild() } } }
     /// Number of pockets in the current mesh.
     @Published private(set) var pocketCount = 0
     /// Increments each time a new mesh is applied, so the viewer knows to rebuild.
@@ -101,7 +103,7 @@ final class ModelStore: ObservableObject {
         let errs = p.validate()
         errors = errs
         guard errs.isEmpty else { return }
-        let mk = markers, cutter = inlayCutter
+        let mk = markers, cutter = inlayCutter, slot = nutSlot
         markerWarnings = mk.warnings(FretboardLayout(p))
         task = Task {
             try? await Task.sleep(nanoseconds: 120_000_000)
@@ -113,7 +115,7 @@ final class ModelStore: ObservableObject {
                 let all = mk.mode == .none ? [] : mk.pockets(l, inlayCutter: cutter)
                 let errs = mk.validate(l, inlayCutter: cutter, pockets: all)
                 let pockets = errs.isEmpty ? all : []
-                let m = MeshBuilder.build(l, pockets: pockets)
+                let m = MeshBuilder.build(l, pockets: pockets, nutSlot: slot)
                 return (l, m, Measurements(layout: l, mesh: m), errs, pockets.count)
             }.value
             if Task.isCancelled { return }

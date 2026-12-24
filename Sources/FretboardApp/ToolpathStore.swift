@@ -43,7 +43,9 @@ struct OperationSummary: Identifiable {
 
 @MainActor
 final class ToolpathStore: ObservableObject {
-    @Published var settings = CNCSettings()
+    @Published var settings = CNCSettings() { didSet { model?.nutSlot = settings.nutSlot } }
+    /// The Designer model, which cuts the nut channel from these settings.
+    weak var model: ModelStore? { didSet { model?.nutSlot = settings.nutSlot } }
     /// Highlight the Fender nut channel in the Designer and Toolpath views.
     @Published var showNutSlot = true
     @Published private(set) var toolpath: Toolpath?

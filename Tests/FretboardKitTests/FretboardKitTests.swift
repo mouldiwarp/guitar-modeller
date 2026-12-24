@@ -114,3 +114,33 @@ func meshIsWatertightWithPositiveVolume(truss: Bool) {
     let d = STLWriter.binary(m)
     #expect(d.count == 84 + 50 * m.triangleCount)
 }
+
+@Test(arguments: [3.0, 0.4])
+func fenderNutSlotIsCutIntoTheMesh(depth: Double) {
+    var p = FretboardParameters()
+    p.fenderNut = true
+    let L = FretboardLayout(p)
+    var n = NutSlotSettings()
+    n.depth = depth
+    let plain = MeshBuilder.build(L)
+    let m = MeshBuilder.build(L, nutSlot: n)
+    #expect(m.isWatertight)
+    #expect(m.triangles.allSatisfy { $0.x != $0.y && $0.y != $0.z && $0.z != $0.x })
+    // Nothing on the surface inside the channel sits above its flat floor.
+    let floor = p.thickness - depth
+    let inside = m.vertices.filter { $0.x > L.xNut + 1e-6 && $0.x < L.xNut + n.bitDiameter - 1e-6 }
+    #expect(!inside.isEmpty)
+    #expect(inside.allSatisfy { $0.z <= floor + 1e-9 })
+    // The removed volume: the channel's width times its cross-section (full where the floor is below the surface).
+    let removed = plain.volume - m.volume
+    #expect(removed > 0)
+    if depth == 3.0 {
+        let hw = L.taperHalfWidth(at: L.xNut)
+        #expect(abs(removed - n.bitDiameter * 2 * hw * (depth - 0.6)) < n.bitDiameter * 2 * hw * 0.6)
+    }
+    // Gibson boards and invalid settings are left alone.
+    p.fenderNut = false
+    #expect(MeshBuilder.build(FretboardLayout(p), nutSlot: n).triangleCount == MeshBuilder.build(FretboardLayout(p)).triangleCount)
+    n.depth = 50
+    #expect(MeshBuilder.build(L, nutSlot: n).triangleCount == plain.triangleCount)
+}

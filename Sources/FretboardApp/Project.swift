@@ -52,6 +52,7 @@ final class ProjectController: ObservableObject {
 
     init() {
         markers.model = model
+        toolpath.model = model
         saved = ProjectFile()
         apply(AppDefaults.shared.template)
         saved = snapshot()
