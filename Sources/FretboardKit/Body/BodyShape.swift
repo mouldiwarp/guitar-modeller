@@ -42,6 +42,11 @@ public struct BodyShape: Codable, Equatable, Sendable, Identifiable {
     /// enters at. nil if the outline doesn't cross Y = 0.
     public var neckEdgeX: Double? { BodyGeometry.centreLineCrossings(outline()).max() }
 
+    /// The body's neck-end edge across a pocket `halfWidth` either side of the centre line (see `BodyGeometry.edgeAcross`).
+    public func neckEdge(halfWidth: Double) -> (near: Double, far: Double)? {
+        BodyGeometry.edgeAcross(outline(), halfWidth: halfWidth)
+    }
+
     /// The body blank: the outline extruded from Z = 0 (top surface) down to -thickness. Closed and watertight.
     public func mesh() -> IndexedMesh { BodyGeometry.extrude(outline(), from: -thickness, to: 0) }
 }

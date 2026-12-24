@@ -112,6 +112,16 @@ private struct SyntheticPhoto {
         #expect(abs(c.x - 29.5) < 1 && abs(c.y - 29.5) < 1)
     }
 
+    /// A neck end with a V notch on the centre line: the edge across the pocket reaches past the centre line's.
+    @Test func edgeAcrossThePocketFindsTheFurthestPoint() {
+        let ring: [SIMD2<Double>] = [P(-300, -150), P(90, -150), P(90, -10), P(77, 0), P(90, 10), P(90, 150), P(-300, 150)]
+        #expect(BodyGeometry.centreLineCrossings(ring).max()! == 77)
+        let e = BodyGeometry.edgeAcross(ring, halfWidth: 28)!
+        #expect(abs(e.near - 77) < 0.5)
+        #expect(abs(e.far - 90) < 1e-9)
+        #expect(BodyGeometry.edgeAcross(ring, halfWidth: 200) == nil)
+    }
+
     /// A second object not touching the body is dropped once the body is clicked.
     @Test func backgroundKeepsOnlyTheClickedRegion() {
         let w = 100, h = 60

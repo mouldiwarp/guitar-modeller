@@ -903,29 +903,50 @@ struct BodyPanel: View {
         }
     }
 
+    /// Half the pocket's width where it leaves the body (the board's width there plus the fit), for measuring the edge.
+    private func pocketHalfWidth(at x: Double) -> Double { layout.taperHalfWidth(at: x) + project.pocket.fit }
+
     @ViewBuilder private func neckEdgeRows(_ shape: BodyShape) -> some View {
-        if let edge = shape.neckEdgeX {
+        if let centre = shape.neckEdgeX, let edge = shape.neckEdge(halfWidth: pocketHalfWidth(at: centre)) {
+            let len = pocketLength
+            let needed = (edge.far * 10).rounded(.up) / 10
             HStack {
-                FieldCaption("Body edge on centre line")
+                FieldCaption("Body edge across the pocket")
                 Spacer()
-                LedReadout(text: String(format: "X %.2f mm", edge), color: Theme.haze, size: 10.5)
+                LedReadout(text: abs(edge.far - edge.near) < 0.05 ? String(format: "X %.2f mm", edge.far)
+                                                                  : String(format: "X %.1f – %.1f mm", edge.near, edge.far),
+                           color: Theme.haze, size: 10.5)
             }
-            HStack {
-                FieldCaption("Pocket length")
-                Spacer()
-                LedReadout(text: String(format: "%.2f mm", pocketLength), color: Theme.haze, size: 10.5)
+            .help(String(format: "Where the body's neck end is, across the pocket's width. On the centre line it is X %.2f mm.", centre))
+            NumberField(title: "Pocket length (X0 to open end)",
+                        value: Binding(get: { pocketLength },
+                                       set: { project.pocket.length = max(0, $0); project.pocket.manualLength = true }))
+            HStack(alignment: .top, spacing: 8) {
+                Text(project.pocket.manualLength
+                     ? "Set by hand (the same setting as the Neck Pocket tab's length)."
+                     : String(format: "Automatic: %.1f mm, the flat of the heel. Type a length to set it by hand.", NeckModel.heelFlatEnd(board: layout, neck: project.neck)))
+                    .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if project.pocket.manualLength {
+                    LatchButton(title: "AUTO", on: false, height: 20) { project.pocket.manualLength = false }.frame(width: 54)
+                }
             }
-            if abs(edge - pocketLength) > 0.5 {
+            if len < edge.far - 0.05 {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(format: "The body edge is %.1f mm %@ the pocket's open end. The pocket should run out at the body's edge.",
-                                abs(edge - pocketLength), edge > pocketLength ? "beyond" : "short of"))
+                    Text(String(format: "The pocket stops %.1f mm short of the body's edge (X %.1f mm, the furthest point across its width), so it would be closed there and the neck couldn't go in.",
+                                edge.far - len, edge.far))
                         .font(.system(size: 10.5)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
                     LatchButton(title: "SET POCKET LENGTH TO THE BODY EDGE", on: false, tint: Theme.warn, height: 22) {
                         project.pocket.manualLength = true
-                        project.pocket.length = (edge * 100).rounded() / 100
+                        project.pocket.length = needed
                     }
-                    .help("Sets the Neck Pocket tab's length to \(fmt(edge)) mm (manual length)")
+                    .help("Sets the pocket length to \(fmt(needed)) mm (manual length), so the pocket is open right across the body's edge")
                 }
+            }
+            if edge.far - edge.near > 2 {
+                Text(String(format: "The body's edge is uneven across the pocket (%.1f mm between its nearest and furthest points). Tidy the points at the neck end, or delete them, for a straight edge.",
+                            edge.far - edge.near))
+                    .font(.system(size: 10.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
         } else {
             Text("The outline doesn't cross the centre line, so there's no body edge for the neck.")

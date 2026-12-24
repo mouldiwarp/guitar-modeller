@@ -42,6 +42,26 @@ extension BodyGeometry {
         return xs
     }
 
+    /// The body's neck-end edge across a pocket `halfWidth` either side of the centre line: on each of `lines` lines
+    /// along X, the furthest crossing toward +X (the outer edge). Returns the nearest and the furthest of those, or nil
+    /// if a line misses the body. A pocket open at X = `far` or beyond runs out of the body everywhere across its width.
+    public static func edgeAcross(_ ring: [P], halfWidth: Double, lines: Int = 41) -> (near: Double, far: Double)? {
+        let n = ring.count
+        guard n >= 3, halfWidth >= 0, lines >= 2 else { return nil }
+        var near = Double.infinity, far = -Double.infinity
+        for k in 0..<lines {
+            let y = -halfWidth + 2 * halfWidth * Double(k) / Double(lines - 1)
+            var best = -Double.infinity
+            for i in 0..<n {
+                let a = ring[i], b = ring[(i + 1) % n]
+                if (a.y > y) != (b.y > y) { best = max(best, a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x)) }
+            }
+            guard best.isFinite else { return nil }
+            near = min(near, best); far = max(far, best)
+        }
+        return (near, far)
+    }
+
     /// The ring counter-clockwise, with near-duplicate neighbours dropped.
     public static func counterClockwise(_ ring: [P]) -> [P] {
         var r: [P] = []
