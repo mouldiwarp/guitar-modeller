@@ -255,6 +255,38 @@ final class BodyEditor: ObservableObject {
         }
     }
 
+    /// Start the photo work again: back to the photo as imported, no level, reference clicks or trace. The shape stays.
+    func restartTrace() {
+        maskTask?.cancel()
+        rotateTask?.cancel()
+        busy = false
+        if let src = source, let ph = photo, rotation != 0, let flat = BodyPhoto.rotated(src, degrees: 0, name: ph.name) { photo = flat }
+        rotation = 0; levelling = false; levelPoints = []; levelled = false
+        bass = nil; treble = nil; centre = nil; seed = nil; mask = nil; maskImage = nil; bodyCentre = nil
+        step = .bass; message = nil; tracedID = nil
+        views[.photo] = .init()
+        if photo != nil { mode = .photo }
+    }
+
+    /// The shape a full reset took away, until it's brought back or another shape is made.
+    @Published var resetShape: BodyShape?
+
+    /// Start the body from nothing: no photo, no shape. UNDO RESET brings the shape back.
+    func resetAll() {
+        if let cur = project?.body.shape { resetShape = cur }
+        clearPhoto()
+        project?.body.shape = nil
+        selection = []; boxMode = false; undoStack = []; fitBounds = nil
+        views = [.photo: .init(), .outline: .init()]
+        mode = .outline
+    }
+
+    func undoReset() {
+        guard let s = resetShape else { return }
+        project?.body.shape = s
+        resetShape = nil
+    }
+
     func clearPhoto() {
         maskTask?.cancel()
         rotateTask?.cancel()
@@ -679,6 +711,19 @@ struct BodyPanel: View {
                     LatchButton(title: "CLEAR", on: false, tint: Theme.danger, height: 24) { editor.clearPhoto() }.frame(width: 64)
                 }
             }
+            HStack(spacing: 6) {
+                if editor.photo != nil {
+                    LatchButton(title: "RESTART TRACE", on: false, tint: Theme.gold, height: 22) { editor.restartTrace() }
+                        .help("Keep the photo but undo the levelling, reference clicks and trace, and start again from step 1.")
+                }
+                if editor.photo != nil || project.body.shape != nil {
+                    LatchButton(title: "RESET ALL", on: false, tint: Theme.danger, height: 22) { editor.resetAll() }
+                        .help("Clear the photo and the body shape and start from nothing. UNDO RESET brings the shape back.")
+                }
+                if editor.resetShape != nil && project.body.shape == nil {
+                    LatchButton(title: "UNDO RESET", on: false, height: 22) { editor.undoReset() }
+                }
+            }
             if let ph = editor.photo {
                 HStack {
                     Text(ph.name).font(Theme.heading(11)).foregroundStyle(Theme.text.opacity(0.85)).lineLimit(1).truncationMode(.middle)
@@ -846,7 +891,7 @@ struct BodyPanel: View {
                 } else {
                     let s = BodyShape(name: library.nextFreeName(), points: pts)
                     editor.tracedID = s.id
-                    project.body.shape = s
+                    project.body.shape = s; editor.resetShape = nil
                 }
                 editor.message = nil
                 editor.selected = nil
@@ -969,7 +1014,7 @@ struct BodyPanel: View {
         if let cur = project.body.shape { editor.pushUndo(cur) }
         let s = BodyShape(name: library.nextFreeName(), points: pts)
         editor.tracedID = nil
-        project.body.shape = s
+        project.body.shape = s; editor.resetShape = nil
         editor.selected = nil
         editor.mode = .outline
         editor.resetView()
@@ -1017,7 +1062,7 @@ struct BodyPanel: View {
 
     private func choose(_ s: BodyShape) {
         if let cur = project.body.shape { editor.pushUndo(cur) }
-        project.body.shape = s
+        project.body.shape = s; editor.resetShape = nil
         editor.tracedID = nil
         editor.selected = nil
         editor.mode = .outline
@@ -1029,7 +1074,7 @@ struct BodyPanel: View {
         s.id = UUID()
         if library.shapes.contains(where: { $0.name.caseInsensitiveCompare(s.name) == .orderedSame }) { s.name = library.nextFreeName() }
         library.addOrReplace(s)
-        project.body.shape = s
+        project.body.shape = s; editor.resetShape = nil
         editor.tracedID = nil
     }
 

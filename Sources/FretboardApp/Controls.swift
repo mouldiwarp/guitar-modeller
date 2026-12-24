@@ -103,16 +103,40 @@ struct BigLampButton: View {
 }
 
 /// Label on the left, recessed amber numeric entry and unit on the right.
+/// The value is applied as you type (whenever the text is a number), and tidied when you press Return or leave the field.
 struct NumberField: View {
     let title: String
     @Binding var value: Double
     var unit: String = "mm"
 
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private static let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...3))
+    private static func parse(_ t: String) -> Double? {
+        let s = t.trimmingCharacters(in: .whitespaces)
+        if s.isEmpty || s == "-" || s == "." || s == "-." { return nil }
+        return (try? style.parseStrategy.parse(s)) ?? Double(s.replacingOccurrences(of: ",", with: "."))
+    }
+    private func tidy() { text = value.formatted(Self.style) }
+
     var body: some View {
         HStack(spacing: 8) {
             FieldCaption(title)
             Spacer(minLength: 4)
-            TextField("", value: $value, format: .number.precision(.fractionLength(0...3)))
+            TextField("", text: $text)
+                .focused($focused)
+                .onAppear(perform: tidy)
+                .onChange(of: value) { _ in if !focused { tidy() } }
+                .onChange(of: text) { t in
+                    guard focused, let v = Self.parse(t), v.isFinite, abs(v - value) > 1e-12 else { return }
+                    value = v
+                }
+                .onChange(of: focused) { f in if !f { tidy() } }
+                .onSubmit {
+                    if let v = Self.parse(text), v.isFinite { value = v }
+                    tidy()
+                }
                 .textFieldStyle(.plain)
                 .multilineTextAlignment(.trailing)
                 .font(.system(size: 12, weight: .semibold, design: .monospaced))
