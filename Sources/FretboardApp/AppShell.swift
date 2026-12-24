@@ -10,7 +10,7 @@ extension Notification.Name {
 /// The main design workflow: the steps a guitar is designed in, in order. Each step is one or more tabs.
 /// To add a step (e.g. a whole-guitar view after the neck), add a case here, give it a tab and a `state`.
 enum WorkflowStep: Int, CaseIterable, Identifiable {
-    case fretboard = 1, body, neck
+    case fretboard = 1, body, neck, guitar
 
     var id: Int { rawValue }
     var number: Int { rawValue }
@@ -20,6 +20,7 @@ enum WorkflowStep: Int, CaseIterable, Identifiable {
         case .fretboard: "Fretboard"
         case .body: "Body"
         case .neck: "Neck"
+        case .guitar: "Guitar"
         }
     }
 
@@ -29,6 +30,7 @@ enum WorkflowStep: Int, CaseIterable, Identifiable {
         case .fretboard: .designer
         case .body: .body
         case .neck: .neck
+        case .guitar: .guitar
         }
     }
 
@@ -50,6 +52,9 @@ enum WorkflowStep: Int, CaseIterable, Identifiable {
         case .neck:
             // The neck is only built once its tab has been opened.
             !neck.errors.isEmpty ? .problem : (neck.mesh != nil ? .done : .todo)
+        case .guitar:
+            // Done when there is something to put together: a body and a built neck.
+            project.body.shape != nil && neck.mesh != nil && neck.errors.isEmpty ? .done : .todo
         }
     }
 
@@ -60,6 +65,7 @@ enum WorkflowStep: Int, CaseIterable, Identifiable {
         case (.body, _): "No body yet"
         case (.neck, .problem): "Check neck"
         case (.neck, _): "Not built yet"
+        case (.guitar, _): "Needs body + neck"
         }
     }
 }
@@ -68,7 +74,7 @@ enum WorkflowStep: Int, CaseIterable, Identifiable {
 /// content, group and (optionally) status; the shell, tab bar and View menu pick it up automatically.
 enum AppTab: String, CaseIterable, Identifiable {
     // The tab bar and the View menu show them in this order: the main steps, then the optional tools, then the defaults.
-    case designer, markers, toolpath, body, neck, pocket, template, settings, neckSettings
+    case designer, markers, toolpath, body, neck, guitar, pocket, template, settings, neckSettings
 
     var id: String { rawValue }
 
@@ -77,7 +83,7 @@ enum AppTab: String, CaseIterable, Identifiable {
 
     var group: Group {
         switch self {
-        case .designer, .markers, .toolpath, .body, .neck: .main
+        case .designer, .markers, .toolpath, .body, .neck, .guitar: .main
         case .pocket, .template: .optional
         case .settings, .neckSettings: .defaults
         }
@@ -89,6 +95,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .designer, .markers, .toolpath: .fretboard
         case .body: .body
         case .neck: .neck
+        case .guitar: .guitar
         default: nil
         }
     }
@@ -97,6 +104,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: "Fretboard Designer"
         case .neck: "Neck Designer"
+        case .guitar: "Guitar"
         case .pocket: "Neck Pocket"
         case .body: "Body Designer"
         case .markers: "Markers"
@@ -113,6 +121,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .designer: "Fretboard"
         case .body: "Body"
         case .neck: "Neck"
+        case .guitar: "Guitar"
         default: title
         }
     }
@@ -121,6 +130,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: "Parametric fretboard STL"
         case .neck: "Matching neck STL · beta"
+        case .guitar: "The whole guitar · explode into parts"
         case .pocket: "Body pocket G-code · separate job"
         case .body: "Body outline · STL, SVG, DXF"
         case .markers: "Fret dots & 12th fret inlay"
@@ -135,6 +145,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: "cube.transparent"
         case .neck: "guitars"
+        case .guitar: "square.3.layers.3d"
         case .pocket: "square.dashed.inset.filled"
         case .body: "oval.portrait"
         case .markers: "circle.grid.2x1"
@@ -151,6 +162,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .designer: "1"
         case .body: "2"
         case .neck: "3"
+        case .guitar: "4"
         case .markers: "5"
         case .toolpath: "6"
         case .pocket: "7"
@@ -172,6 +184,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         switch self {
         case .designer: DesignerView()
         case .neck: NeckView()
+        case .guitar: GuitarView()
         case .pocket: PocketView()
         case .body: BodyView()
         case .markers: MarkersView()
@@ -191,7 +204,7 @@ enum AppTab: String, CaseIterable, Identifiable {
         case .body: BodyStatus()
         case .markers: MarkersStatus()
         case .toolpath: ToolpathStatus()
-        case .template, .settings, .neckSettings: EmptyView()
+        case .guitar, .template, .settings, .neckSettings: EmptyView()
         }
     }
 }
@@ -215,7 +228,7 @@ struct AppShell: View {
     /// start on that tab (development aids).
     static var launchTab: AppTab {
         let a = CommandLine.arguments
-        return a.contains("--neck-defaults") ? .neckSettings : a.contains("--body") ? .body : a.contains("--pocket") ? .pocket : a.contains("--neck") ? .neck : a.contains("--settings") ? .settings : a.contains("--toolpath") ? .toolpath : (a.contains("--inlay-image") ? .markers : .designer)
+        return a.contains("--neck-defaults") ? .neckSettings : a.contains("--guitar") ? .guitar : a.contains("--body") ? .body : a.contains("--pocket") ? .pocket : a.contains("--neck") ? .neck : a.contains("--settings") ? .settings : a.contains("--toolpath") ? .toolpath : (a.contains("--inlay-image") ? .markers : .designer)
     }
 
     var body: some View {
