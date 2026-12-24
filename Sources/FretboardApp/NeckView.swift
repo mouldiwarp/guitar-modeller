@@ -14,11 +14,12 @@ final class NeckStore: ObservableObject {
     /// Increments each time a new mesh is applied, so the viewer knows to rebuild.
     @Published private(set) var version = 0
     private var task: Task<Void, Never>?
-    private var lastKey: (FretboardParameters, NeckParameters, StringSpacing)?
+    private var lastKey: (FretboardParameters, NeckParameters, StringSpacing, BodyShape?)?
 
-    func update(board: FretboardParameters, boardErrors: [String], neck: NeckParameters, strings: StringSpacing) {
-        if let k = lastKey, k.0 == board, k.1 == neck, k.2 == strings, mesh != nil || !errors.isEmpty { return }
-        lastKey = (board, neck, strings)
+    /// `body`: the project's body shape, if any; the heel's curve follows its neck-end edge.
+    func update(board: FretboardParameters, boardErrors: [String], neck: NeckParameters, strings: StringSpacing, body: BodyShape?) {
+        if let k = lastKey, k.0 == board, k.1 == neck, k.2 == strings, k.3 == body, mesh != nil || !errors.isEmpty { return }
+        lastKey = (board, neck, strings, body)
         task?.cancel()
         guard boardErrors.isEmpty else {
             errors = ["Fix the fretboard in the Fretboard Designer tab first."]
@@ -32,7 +33,7 @@ final class NeckStore: ObservableObject {
             try? await Task.sleep(nanoseconds: 250_000_000)
             if Task.isCancelled { return }
             let result = await Task.detached(priority: .userInitiated) { () -> Result<(IndexedMesh, [String]), Error> in
-                Result { try NeckModel.build(board: FretboardLayout(board), neck: neck, strings: strings) }
+                Result { try NeckModel.build(board: FretboardLayout(board), neck: neck, strings: strings, body: body) }
             }.value
             if Task.isCancelled { return }
             building = false
@@ -117,10 +118,12 @@ struct NeckView: View {
         .onChange(of: store.meshVersion) { _ in rebuild() }
         .onChange(of: store.errors) { _ in rebuild() }
         .onChange(of: store.markers.strings) { _ in rebuild() }
+        .onChange(of: project.body.shape) { _ in rebuild() }
     }
 
     private func rebuild() {
-        neckStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, strings: store.markers.strings)
+        neckStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, strings: store.markers.strings,
+                         body: project.body.shape)
     }
 }
 
@@ -233,12 +236,20 @@ struct NeckSetupPanel: View {
 
                 SectionLabel("Heel").padding(.top, 4)
                 LampStepper(title: "Body joins at fret", value: $project.neck.bodyJoinFret, range: 2...max(2, store.params.fretCount))
-                Text(String(format: "Flat for %.1f mm from the end, to halfway between the %@ and %@ frets. Nothing is carved there, so you can shape it by hand to suit the body.",
-                            NeckModel.heelFlatEnd(board: store.layout, neck: project.neck),
-                            ordinal(project.neck.bodyJoinFret - 1), ordinal(project.neck.bodyJoinFret)))
-                    .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                if project.body.shape == nil {
+                    Text(String(format: "Flat for %.1f mm from the end, to halfway between the %@ and %@ frets. Nothing is carved there, so you can shape it by hand to suit the body.",
+                                NeckModel.heelFlatEnd(board: store.layout, neck: project.neck),
+                                ordinal(project.neck.bodyJoinFret - 1), ordinal(project.neck.bodyJoinFret)))
+                        .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                }
                 NumberField(title: "Heel depth (with board)", value: $project.neck.heelDepth)
                 NumberField(title: "Heel curve length", value: $project.neck.heelTransition)
+                if project.body.shape != nil {
+                    NumberField(title: "Heel clearance past body edge", value: $project.neck.heelBodyClearance)
+                    Text(String(format: "Heel follows the body's edge + %g mm: full depth to there on each line along the neck, then the curve. The join fret still sets the automatic pocket length (%.1f mm).",
+                                project.neck.heelBodyClearance, NeckModel.heelFlatEnd(board: store.layout, neck: project.neck)))
+                        .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                }
 
                 SectionLabel("Headstock").padding(.top, 4)
                 HStack {

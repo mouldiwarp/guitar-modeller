@@ -13,14 +13,14 @@ struct NeckSectionPane: View {
         let board = store.layout
         let shapes = HeadstockLibrary.all(board: board, neck: project.neck)
         guard let shape = shapes.first(where: { $0.id == project.neck.headstock }) ?? shapes.first else { return nil }
-        return NeckModel(board: board, neck: project.neck, shape: shape, strings: store.markers.strings)
+        return NeckModel(board: board, neck: project.neck, shape: shape, strings: store.markers.strings, body: project.body.shape)
     }
 
     private var compareModel: NeckModel? {
         guard let tpl = CarveTemplate.library.first(where: { $0.id == compare }), let m = model else { return nil }
         var n = project.neck
         tpl.apply(to: &n, boardThickness: store.params.thickness)
-        return NeckModel(board: m.board, neck: n, shape: m.shape)
+        return NeckModel(board: m.board, neck: n, shape: m.shape, body: project.body.shape)
     }
 
     var body: some View {

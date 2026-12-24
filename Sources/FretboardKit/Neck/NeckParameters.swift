@@ -59,6 +59,9 @@ public struct NeckParameters: Codable, Equatable, Sendable {
     public var heelDepth: Double = 32.0
     /// Length of the curve from the flat heel into the carve, toward the nut.
     public var heelTransition: Double = 45.0
+    /// With a body in the project: the heel stays at full depth to this far past the body's neck-end edge (on each
+    /// line along the neck), then curves into the carve, so the curve follows the body's edge. See NeckModel.heelStart.
+    public var heelBodyClearance: Double = 5.0
 
     // MARK: Headstock
 
@@ -152,6 +155,7 @@ public struct NeckParameters: Codable, Equatable, Sendable {
             e.append("The body join fret must be between 2 and the board's last fret (\(board.fretCount)).")
         }
         if heelDepth < max(depthFirstFret, depthTwelfthFret) { e.append("The heel must be at least as deep as the neck.") }
+        if !(0...50).contains(heelBodyClearance) { e.append("The heel's clearance past the body edge must be between 0 and 50 mm.") }
         if headstockThickness < 8 { e.append("The headstock must be at least 8 mm thick.") }
         if !(0...20).contains(headstockDrop) { e.append("The headstock step-down must be between 0 and 20 mm.") }
         if headstockDrop > 0, headstockDropRadius < headstockDrop { e.append("The step-down curve radius must be at least the step-down.") }
