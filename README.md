@@ -13,7 +13,7 @@ Eight tabs in one window (⌘1 to ⌘8):
 7. **Neck Defaults** – starting values for the neck, plus the values it takes from the fretboard, shown locked.
 8. **Neck Pocket** (beside Neck Designer, ⌘8) – G-code to cut the matching neck pocket into a guitar body, a separate job, shown in a block of body wood with the neck sitting in it.
 
-Version 2.0 added the neck. Version 1.0 was released as **Fretboard Modeller** (tag `v1.0.0`); 2.0 opens its `.fretboard` projects and, on first launch, copies its saved defaults (the 1.x app and its files are left untouched).
+Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer. Version 1.0 was released as **Fretboard Modeller** (tag `v1.0.0`); 2.0 opens its `.fretboard` projects and, on first launch, copies its saved defaults (the 1.x app and its files are left untouched).
 
 A full illustrated walk-through is in [`docs/Neck-Modeller-User-Guide.pdf`](docs/Neck-Modeller-User-Guide.pdf).
 
@@ -29,6 +29,8 @@ A full illustrated walk-through is in [`docs/Neck-Modeller-User-Guide.pdf`](docs
 - Export: binary STL; the mesh is checked to be watertight.
 
 ## Markers
+![Markers](docs/img/markers.png)
+
 - **Modes:** none, dots, dots + 12th-fret inlay (the inlay replaces the 12th double dot), or the inlay only.
 - **Dots:** 6 mm × 3 mm by default, in the middle of the chosen fret spaces (3, 5, 7, 9, 12, 15, 17, 19, 21, 24), with a flat floor 3 mm below the surface at the dot centre. The 12th (and 24th) are double dots under the **B and A strings**. String positions run straight from the nut (outer E strings 3 mm in from the edges) to a Les Paul tune-o-matic (52.4 mm E to E) with **compensated spacing** (equal gaps between the strings' edges, from the gauges). Because the bass strings are heavier, the pair sits slightly toward the treble side (0.75 mm with .010–.046).
 - **Orientation:** the board is right-handed by default, with the bass side at +Y. The Markers plan shows it the same way round as the Designer's top view (heel on the left, nut on the right, bass side at the top), and the inlay reads upright in that view. Tick *Left-handed board* to mirror the string layout; the plan and the inlay then turn half a turn.
@@ -57,6 +59,8 @@ The neck is modelled from the fretboard's own outline, so its width, scale, fret
 - **Export:** EXPORT NECK STL writes a watertight mesh (checked) in the same coordinates as the board.
 
 ## Neck Pocket
+![Neck Pocket](docs/img/pocket.png)
+
 A separate job, on the body rather than the board blank, that cuts the pocket the neck's heel sits in.
 
 - **Work origin:** Z0 on the body surface, Y0 on the guitar's centre line, X0 where the square heel end of the fretboard sits (ignoring any spoke-wheel cutout). +X runs toward the neck.
