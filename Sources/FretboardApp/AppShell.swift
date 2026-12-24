@@ -224,11 +224,11 @@ struct AppShell: View {
     /// The main step last worked in, so an optional tool or the defaults can lead back to it.
     @State private var lastStep: WorkflowStep = AppShell.launchTab.step ?? .fretboard
 
-    /// `--body`, `--neck`, `--pocket`, `--toolpath`, `--settings`, `--neck-defaults` or `--inlay-image <file>`
+    /// `--body`, `--neck`, `--guitar`, `--pocket`, `--toolpath`, `--template`, `--settings`, `--neck-defaults` or `--inlay-image <file>`
     /// start on that tab (development aids).
     static var launchTab: AppTab {
         let a = CommandLine.arguments
-        return a.contains("--neck-defaults") ? .neckSettings : a.contains("--guitar") ? .guitar : a.contains("--body") ? .body : a.contains("--pocket") ? .pocket : a.contains("--neck") ? .neck : a.contains("--settings") ? .settings : a.contains("--toolpath") ? .toolpath : (a.contains("--inlay-image") ? .markers : .designer)
+        return a.contains("--neck-defaults") ? .neckSettings : a.contains("--guitar") ? .guitar : a.contains("--body") ? .body : a.contains("--pocket") ? .pocket : a.contains("--neck") ? .neck : a.contains("--settings") ? .settings : a.contains("--toolpath") ? .toolpath : a.contains("--template") ? .template : (a.contains("--inlay-image") ? .markers : .designer)
     }
 
     var body: some View {
