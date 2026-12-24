@@ -83,6 +83,9 @@ struct ModelViewer: NSViewRepresentable {
     let showFrets: Bool
     let showDimensions: Bool
     @Binding var picks: [SIMD3<Double>]
+    /// For a mesh that isn't the fretboard (the body): no frets or dimensions are drawn and the camera frames this box
+    /// (model coordinates) instead of the board.
+    var fit: (min: SIMD3<Double>, max: SIMD3<Double>)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -126,6 +129,7 @@ struct ModelViewer: NSViewRepresentable {
     func updateNSView(_ view: SCNView, context: Context) {
         let c = context.coordinator
         c.picksBinding = $picks
+        c.fit = fit
 
         if c.builtVersion != meshVersion || c.builtOnce == false {
             c.rebuild(mesh: mesh, layout: layout, slotted: slottedFrets)
@@ -157,6 +161,8 @@ struct ModelViewer: NSViewRepresentable {
         var builtVersion = -1
         var builtOnce = false
         var lastPresetToken = 0
+        /// See `ModelViewer.fit`.
+        var fit: (min: SIMD3<Double>, max: SIMD3<Double>)?
 
         override init() {
             super.init()
@@ -199,6 +205,7 @@ struct ModelViewer: NSViewRepresentable {
             boardNode.geometry = Self.geometry(from: mesh)
             fretNode.childNodes.forEach { $0.removeFromParentNode() }
             dimNode.childNodes.forEach { $0.removeFromParentNode() }
+            guard fit == nil else { return }
             addFrets(L, skipping: slotted)
             addDimensions(L)
         }
@@ -331,8 +338,12 @@ struct ModelViewer: NSViewRepresentable {
         // MARK: Camera
 
         func frame(preset: ViewPreset, layout L: FretboardLayout) {
-            let center = SIMD3<Double>(L.xEnd / 2, 0, 3)
-            let d = max(L.xEnd, 120) * 1.7
+            var center = SIMD3<Double>(L.xEnd / 2, 0, 3)
+            var d = max(L.xEnd, 120) * 1.7
+            if let fit {
+                center = (fit.min + fit.max) / 2
+                d = max(simd_reduce_max(fit.max - fit.min), 60) * 1.7
+            }
             let dir: SIMD3<Double>
             let upModel: SIMD3<Double>
             switch preset {
@@ -343,7 +354,7 @@ struct ModelViewer: NSViewRepresentable {
             case .nutEnd: dir = SIMD3(1, 0, 0); upModel = SIMD3(0, 0, 1)
             }
             var dist = d
-            if preset == .heelEnd || preset == .nutEnd { dist = 220 }
+            if (preset == .heelEnd || preset == .nutEnd) && fit == nil { dist = 220 }
             func world(_ p: SIMD3<Double>) -> SCNVector3 { SCNVector3(p.x, p.z, -p.y) }
             let eye = center + dir * dist
             cameraNode.position = world(eye)

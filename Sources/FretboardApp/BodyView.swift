@@ -147,7 +147,8 @@ struct CanvasXf {
 /// Everything the Body tab keeps for this session only: the photo, the reference clicks, the mask, the view.
 @MainActor
 final class BodyEditor: ObservableObject {
-    enum Mode: String { case photo, outline }
+    /// The photo, the outline to edit, or the body in 3D (`model`).
+    enum Mode: String { case photo, outline, model }
     enum Step: Int, CaseIterable { case bass, treble, centre, seed }
 
     @Published var mode: Mode = .outline
@@ -205,6 +206,10 @@ final class BodyEditor: ObservableObject {
     @Published var views: [Mode: ViewState] = [.photo: .init(), .outline: .init()]
     /// The outline canvas's content box (mm), fixed when fitted so the view doesn't move while points are dragged.
     @Published var fitBounds: (min: BP, max: BP)?
+    /// Bumped to frame the 3D view again (FIT).
+    @Published var modelFitToken = 0
+    /// Points clicked on the 3D body to measure between.
+    @Published var modelPicks: [SIMD3<Double>] = []
     struct Frame { var xf: CanvasXf; var fitScale: Double; var mid: BP }
     var frames: [Mode: Frame] = [:]
     /// Pointer position over the canvas (nil when not over it), for wheel zoom and keys.
@@ -506,6 +511,7 @@ final class BodyEditor: ObservableObject {
     }
 
     func resetView(fit bounds: (min: BP, max: BP)? = nil) {
+        if mode == .model { modelFitToken += 1; modelPicks = []; return }
         if mode == .outline { fitBounds = bounds }
         views[mode] = .init()
     }
@@ -523,6 +529,8 @@ final class BodyEditor: ObservableObject {
     /// True when the event was used.
     private func handle(_ e: NSEvent) -> Bool {
         guard let q = hover else { return false }
+        // The 3D view orbits and zooms itself.
+        if mode == .model { return false }
         switch e.type {
         case .scrollWheel:
             if e.hasPreciseScrollingDeltas {
@@ -602,6 +610,10 @@ struct BodyView: View {
                     .help("The photo: click the reference points and the body")
                 LatchButton(title: "OUTLINE", on: editor.mode == .outline) { editor.mode = .outline }.frame(width: 72)
                     .help("The outline in body coordinates, to edit")
+                LatchButton(title: "3D", on: editor.mode == .model) { editor.mode = .model }.frame(width: 46)
+                    .disabled(project.body.shape == nil)
+                    .opacity(project.body.shape == nil ? 0.45 : 1)
+                    .help("The body as the STL will be, in 3D: the blank at its thickness, with the neck pocket cut when NECK is on")
             }
             LatchButton(title: "FIT", on: false, tint: Theme.haze) { editor.resetView() }.frame(width: 50)
                 .help("Zoom to fit")
@@ -612,6 +624,7 @@ struct BodyView: View {
                 .disabled(editor.photo == nil)
                 .help("Show the photo faintly under the outline (this session only; photos are never saved)")
             Text(editor.mode == .outline ? "Drag points · ⇧-drag a box to pick several · double-click the curve to add · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
+                 : editor.mode == .model ? "Drag to orbit · ⌘-scroll or pinch to zoom · click two points to measure · FIT to reset"
                                          : "Click to place the current point · drag to pan · scroll to zoom")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 8)
@@ -634,15 +647,64 @@ struct BodyView: View {
         panel.allowedContentTypes = [UTType(filenameExtension: kind.rawValue) ?? .data]
         let stem = shape.displayName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         panel.nameFieldStringValue = "\(stem).\(kind.rawValue)"
-        panel.message = "The body outline, 1:1 in mm. X0 = heel end of the board, Y0 = centre line" + (kind == .stl ? ", Z0 = body top." : ".")
+        panel.message = "The body outline, 1:1 in mm. X0 = heel end of the board, Y0 = centre line"
+            + (kind == .stl ? ", Z0 = body top." + (project.body.showNeck ? " With the neck pocket cut (NECK is on)." : " The plain blank (NECK is off).") : ".")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             switch kind {
-            case .stl: try STLWriter.binary(shape.mesh()).write(to: url, options: .atomic)
+            case .stl: try STLWriter.binary(BodyMesh.mesh(shape, project: project, layout: layout)).write(to: url, options: .atomic)
             case .svg: try BodyGeometry.svg(shape.outline(), name: shape.displayName).write(to: url, atomically: true, encoding: .utf8)
             case .dxf: try BodyGeometry.dxf(shape.outline()).write(to: url, atomically: true, encoding: .utf8)
             }
         } catch { NSAlert(error: error).runModal() }
+    }
+}
+
+// MARK: - 3D
+
+/// The body mesh the 3D view shows and the STL exports: with the neck pocket cut when the neck is shown, else the blank.
+@MainActor
+enum BodyMesh {
+    static func mesh(_ shape: BodyShape, project: ProjectController, layout: FretboardLayout) -> IndexedMesh {
+        project.body.showNeck ? shape.mesh(board: layout, neck: project.neck, pocket: project.pocket) : shape.mesh()
+    }
+
+    /// Remakes the mesh only when something it is made from changes (it takes a few milliseconds).
+    @MainActor final class Cache: ObservableObject {
+        struct Key: Equatable {
+            var shape: BodyShape, board: FretboardParameters, neck: NeckParameters, pocket: NeckPocketSettings, pocketed: Bool
+        }
+        private var key: Key?
+        private(set) var mesh: IndexedMesh?
+        private(set) var version = 0
+
+        func update(_ k: Key, project: ProjectController, layout: FretboardLayout) {
+            guard k != key else { return }
+            key = k
+            mesh = BodyMesh.mesh(k.shape, project: project, layout: layout)
+            version += 1
+        }
+    }
+}
+
+/// The body in 3D in the canvas: orbit, zoom and measure as in the Fretboard Designer. Follows every change to the
+/// outline, thickness, board, neck and pocket.
+struct Body3DView: View {
+    @EnvironmentObject var store: ModelStore
+    @EnvironmentObject var project: ProjectController
+    @ObservedObject var editor: BodyEditor
+    @StateObject private var cache = BodyMesh.Cache()
+
+    var body: some View {
+        if let shape = project.body.shape {
+            let layout = store.layout
+            let _ = cache.update(.init(shape: shape, board: layout.params, neck: project.neck, pocket: project.pocket,
+                                       pocketed: project.body.showNeck), project: project, layout: layout)
+            if let m = cache.mesh {
+                ModelViewer(mesh: m, layout: layout, meshVersion: cache.version, preset: .iso, presetToken: editor.modelFitToken,
+                            showFrets: false, showDimensions: false, picks: $editor.modelPicks, fit: (m.boundsMin, m.boundsMax))
+            }
+        }
     }
 }
 
@@ -1133,6 +1195,8 @@ struct BodyCanvas: View {
             let size = geo.size
             if editor.mode == .photo, let ph = editor.photo {
                 photoCanvas(ph, size: size)
+            } else if editor.mode == .model, project.body.shape != nil {
+                Body3DView(editor: editor)
             } else {
                 outlineCanvas(size: size)
             }
