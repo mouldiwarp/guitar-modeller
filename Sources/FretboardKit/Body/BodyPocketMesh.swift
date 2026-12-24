@@ -20,21 +20,21 @@ extension BodyShape {
     public func mesh(board L: FretboardLayout, neck: NeckParameters, pocket s: NeckPocketSettings, perSpan: Int = 16) -> IndexedMesh {
         let depth = NeckPocketToolpath.depth(board: L, neck: neck, s)
         return BodyGeometry.bodyWithPocket(outline: outline(perSpan: perSpan), thickness: thickness,
-                                           pocket: NeckPocketToolpath.region(board: L, neck: neck, s), depth: depth)
+                                           pocket: NeckPocketToolpath.region(board: L, neck: neck, s, body: self), depth: depth)
     }
 }
 
 extension NeckPocketToolpath {
     /// How far along X the pocket is cut: the passes run `runout` past the pocket's length and the cutter's edge a
     /// bit's width beyond the end of its centre line.
-    public static func openEnd(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings) -> Double {
-        length(board: L, neck: neck, s) + max(0, s.runout) + max(0, s.bitDiameter) + 0.5
+    public static func openEnd(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, body: BodyShape? = nil) -> Double {
+        length(board: L, neck: neck, s, body: body) + max(0, s.runout) + max(0, s.bitDiameter) + 0.5
     }
 
     /// The pocket's plan region as a closed counter-clockwise ring in body coordinates: the neck's outline moved out by
     /// `fit`, closed straight across at `openEnd` (or `xOpen` if given).
-    public static func region(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, xOpen: Double? = nil) -> [P] {
-        let w = wall(L, offset: s.fit, to: xOpen ?? openEnd(board: L, neck: neck, s))
+    public static func region(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, xOpen: Double? = nil, body: BodyShape? = nil) -> [P] {
+        let w = wall(L, offset: s.fit, to: xOpen ?? openEnd(board: L, neck: neck, s, body: body))
         return Geometry2D.signedArea(w) < 0 ? w.reversed() : w
     }
 }

@@ -12,22 +12,22 @@ final class PocketStore: ObservableObject {
     @Published private(set) var errors: [String] = []
     @Published private(set) var warnings: [String] = []
     @Published private(set) var version = 0
-    private var lastKey: (FretboardParameters, NeckParameters, NeckPocketSettings, CNCSettings)?
+    private var lastKey: (FretboardParameters, NeckParameters, NeckPocketSettings, CNCSettings, BodyShape?)?
 
-    func update(board: FretboardParameters, boardErrors: [String], neck: NeckParameters, pocket: NeckPocketSettings, cnc: CNCSettings) {
-        if let k = lastKey, k.0 == board, k.1 == neck, k.2 == pocket, k.3 == cnc { return }
-        lastKey = (board, neck, pocket, cnc)
+    func update(board: FretboardParameters, boardErrors: [String], neck: NeckParameters, pocket: NeckPocketSettings, cnc: CNCSettings, body: BodyShape? = nil) {
+        if let k = lastKey, k.0 == board, k.1 == neck, k.2 == pocket, k.3 == cnc, k.4 == body { return }
+        lastKey = (board, neck, pocket, cnc, body)
         defer { version += 1 }
         guard boardErrors.isEmpty else {
             errors = ["Fix the fretboard in the Fretboard Designer tab first."]; job = nil; block = nil; warnings = []
             return
         }
         let L = FretboardLayout(board)
-        errors = neck.problems(board: board) + NeckPocketToolpath.validate(board: L, neck: neck, pocket)
-        warnings = errors.isEmpty ? NeckPocketToolpath.warnings(board: L, neck: neck, pocket) : []
+        errors = neck.problems(board: board) + NeckPocketToolpath.validate(board: L, neck: neck, pocket, body: body)
+        warnings = errors.isEmpty ? NeckPocketToolpath.warnings(board: L, neck: neck, pocket, body: body) : []
         guard errors.isEmpty else { job = nil; block = nil; return }
-        job = NeckPocketToolpath.generate(board: L, neck: neck, settings: pocket, cnc: cnc)
-        block = NeckPocketToolpath.blockMesh(board: L, neck: neck, pocket)
+        job = NeckPocketToolpath.generate(board: L, neck: neck, settings: pocket, cnc: cnc, body: body)
+        block = NeckPocketToolpath.blockMesh(board: L, neck: neck, pocket, body: body)
     }
 
     func exportGCode() {
@@ -65,7 +65,7 @@ struct PocketView: View {
                 PocketViewer(block: pocketStore.block, neck: showNeck ? neckStore.mesh : nil, board: showNeck ? store.mesh : nil,
                              neckOffset: NeckPocketToolpath.neckZOffset(board: layout, neck: project.neck, project.pocket),
                              path: showPath ? pocketStore.job?.toolpath : nil, xRay: xRay,
-                             length: NeckPocketToolpath.length(board: layout, neck: project.neck, project.pocket),
+                             length: NeckPocketToolpath.length(board: layout, neck: project.neck, project.pocket, body: project.body.shape),
                              depth: NeckPocketToolpath.depth(board: layout, neck: project.neck, project.pocket),
                              version: pocketStore.version &* 31 &+ neckStore.version &* 7 &+ store.meshVersion &* 3
                                 &+ ((showNeck ? 1 : 0) + (showPath ? 2 : 0) + (xRay ? 4 : 0)) &* 1_000_003,
@@ -123,7 +123,7 @@ struct PocketView: View {
     private func rebuild() {
         neckStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, strings: store.markers.strings,
                          body: project.body.shape)
-        pocketStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, pocket: project.pocket, cnc: toolpathStore.settings)
+        pocketStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, pocket: project.pocket, cnc: toolpathStore.settings, body: project.body.shape)
     }
 }
 
@@ -179,10 +179,13 @@ struct PocketSetupPanel: View {
                     project.pocket.manualDepth = false
                 }
                 NumberField(title: "Length (X0 to body edge)",
-                            value: Binding(get: { NeckPocketToolpath.length(board: L, neck: project.neck, s) },
+                            value: Binding(get: { NeckPocketToolpath.length(board: L, neck: project.neck, s, body: project.body.shape) },
                                            set: { project.pocket.length = $0; project.pocket.manualLength = true }))
                 autoNote(manual: s.manualLength,
-                         auto: String(format: "Automatic: %.1f mm, the flat of the heel (to halfway between the %@ and %@ frets), where it starts to curve up.",
+                         auto: NeckPocketToolpath.bodyEdge(board: L, neck: project.neck, s, body: project.body.shape) != nil
+                            ? String(format: "Automatic: %.1f mm, the body's edge across the pocket (the furthest point, from the Body Designer). The heel stays full depth %.1f mm past it.",
+                                     NeckPocketToolpath.length(board: L, neck: project.neck, s, body: project.body.shape), project.neck.heelBodyClearance)
+                            : String(format: "Automatic: %.1f mm, the flat of the heel (to halfway between the %@ and %@ frets), where it starts to curve up.",
                                       NeckModel.heelFlatEnd(board: L, neck: project.neck),
                                       ordinal(project.neck.bodyJoinFret - 1), ordinal(project.neck.bodyJoinFret)),
                          manualText: String(format: "Set by hand. The heel is flat for %.1f mm.", NeckModel.heelFlatEnd(board: L, neck: project.neck))) {

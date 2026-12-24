@@ -70,9 +70,22 @@ public enum NeckPocketToolpath {
         L.topZ(x: 0, y: 0) + (neck.heelDepth - L.params.thickness)
     }
 
-    /// X0 to the body edge.
-    public static func length(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings) -> Double {
-        s.manualLength ? s.length : NeckModel.heelFlatEnd(board: L, neck: neck)
+    /// X0 to the body edge. Automatic: the body's edge across the pocket's width when there is a body (so the pocket
+    /// always reaches out of the body), otherwise the end of the heel's flat.
+    public static func length(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, body: BodyShape? = nil) -> Double {
+        if s.manualLength { return s.length }
+        if let e = bodyEdge(board: L, neck: neck, s, body: body) { return (e.far * 10).rounded(.up) / 10 }
+        return NeckModel.heelFlatEnd(board: L, neck: neck)
+    }
+
+    /// The body's neck-end edge across the pocket (its half width at the centre-line edge plus `fit`): the nearest and
+    /// furthest X along lines across it. nil with no body, or one that doesn't reach across the pocket near the heel.
+    public static func bodyEdge(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, body: BodyShape?) -> (near: Double, far: Double)? {
+        guard let body, let centre = body.neckEdgeX else { return nil }
+        guard let e = body.neckEdge(halfWidth: L.taperHalfWidth(at: centre) + s.fit) else { return nil }
+        let flat = NeckModel.heelFlatEnd(board: L, neck: neck)
+        guard e.far > L.cornerRadius + s.bitDiameter + 5, e.far < flat + 80 else { return nil }
+        return e
     }
 
     /// Model Z of the neck and board (board bottom at 0) to body Z (surface at 0) with the neck in the pocket.
@@ -80,7 +93,7 @@ public enum NeckPocketToolpath {
         (neck.heelDepth - L.params.thickness) - depth(board: L, neck: neck, s)
     }
 
-    public static func validate(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings) -> [String] {
+    public static func validate(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, body: BodyShape? = nil) -> [String] {
         var e: [String] = []
         if s.bitDiameter <= 0 || s.depthPerPass <= 0 || s.feed <= 0 || s.finishFeed <= 0 || s.plungeFeed <= 0 || s.flutes <= 0
             || s.blockThickness <= 0 || s.fluteLength <= 0 || s.rampAngle <= 0 {
@@ -93,7 +106,7 @@ public enum NeckPocketToolpath {
         let d = depth(board: L, neck: neck, s)
         if d <= 0.5 { e.append("The pocket is too shallow: the board would sit above the heel. Lower the board height or set a depth.") }
         if d > s.blockThickness - 3 { e.append(String(format: "The pocket is %.1f mm deep, leaving less than 3 mm of the %.0f mm body under it.", d, s.blockThickness)) }
-        let len = length(board: L, neck: neck, s)
+        let len = length(board: L, neck: neck, s, body: body)
         if len < L.cornerRadius + s.bitDiameter + 5 { e.append("The pocket is too short.") }
         if 2 * (L.taperHalfWidth(at: len) + s.fit) < s.bitDiameter + 2 * s.finishAllowance + 1 {
             e.append("The pocket is too narrow for the bit.")
@@ -101,8 +114,8 @@ public enum NeckPocketToolpath {
         return e
     }
 
-    public static func warnings(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings) -> [String] {
-        guard validate(board: L, neck: neck, s).isEmpty else { return [] }
+    public static func warnings(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, body: BodyShape? = nil) -> [String] {
+        guard validate(board: L, neck: neck, s, body: body).isEmpty else { return [] }
         var w: [String] = []
         let r = s.bitDiameter / 2, d = depth(board: L, neck: neck, s)
         if r > L.cornerRadius + s.fit + 1e-9 {
@@ -112,9 +125,14 @@ public enum NeckPocketToolpath {
         if d > s.fluteLength + 1e-9 {
             w.append(String(format: "The pocket is %.1f mm deep but the bit cuts %.1f mm: it needs a longer bit.", d, s.fluteLength))
         }
-        let flat = NeckModel.heelFlatEnd(board: L, neck: neck)
-        let len = length(board: L, neck: neck, s)
-        if len > flat + 0.5 {
+        let len = length(board: L, neck: neck, s, body: body)
+        if let e = bodyEdge(board: L, neck: neck, s, body: body) {
+            // With a body the heel is full depth to the body's edge plus the clearance on every line, so it can't leave a
+            // gap inside the body; what matters is that the pocket reaches out of the body.
+            if len < e.far - 0.05 {
+                w.append(String(format: "The pocket ends at %.1f mm but the body's edge across it reaches %.1f mm: the neck can't go in. Lengthen the pocket or set it to automatic.", len, e.far))
+            }
+        } else if case let flat = NeckModel.heelFlatEnd(board: L, neck: neck), len > flat + 0.5 {
             w.append(String(format: "The pocket runs %.1f mm past the flat of the heel (%.1f mm), where the heel curves up: there will be a gap under it there.", len - flat, flat))
         }
         if d > neck.heelDepth - L.params.thickness + 1e-9 {
@@ -172,8 +190,8 @@ public enum NeckPocketToolpath {
     // MARK: Block
 
     /// The body block for the view: `margin` round the pocket, `blockThickness` deep, its top at Z0, ending at the body edge.
-    public static func blockMesh(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, margin: Double = 30) -> IndexedMesh {
-        let len = length(board: L, neck: neck, s), D = max(0, min(depth(board: L, neck: neck, s), s.blockThickness - 0.1))
+    public static func blockMesh(board L: FretboardLayout, neck: NeckParameters, _ s: NeckPocketSettings, margin: Double = 30, body: BodyShape? = nil) -> IndexedMesh {
+        let len = length(board: L, neck: neck, s, body: body), D = max(0, min(depth(board: L, neck: neck, s), s.blockThickness - 0.1))
         let H = s.blockThickness
         let hw = (0...20).map { L.outlineHalfWidth(at: len * Double($0) / 20) }.max() ?? 30
         let x0 = -margin, W = hw + margin
@@ -207,9 +225,9 @@ public enum NeckPocketToolpath {
     // MARK: Toolpath
 
     /// Nil unless the settings are valid.
-    public static func generate(board L: FretboardLayout, neck: NeckParameters, settings s: NeckPocketSettings, cnc: CNCSettings) -> NeckPocketJob? {
-        guard validate(board: L, neck: neck, s).isEmpty else { return nil }
-        let r = s.bitDiameter / 2, D = depth(board: L, neck: neck, s), len = length(board: L, neck: neck, s)
+    public static func generate(board L: FretboardLayout, neck: NeckParameters, settings s: NeckPocketSettings, cnc: CNCSettings, body: BodyShape? = nil) -> NeckPocketJob? {
+        guard validate(board: L, neck: neck, s, body: body).isEmpty else { return nil }
+        let r = s.bitDiameter / 2, D = depth(board: L, neck: neck, s), len = length(board: L, neck: neck, s, body: body)
         let xOpen = len + s.runout + r + 0.5
         let roughWall = wall(L, offset: s.fit - r - s.finishAllowance, to: xOpen)
         let finishWall = wall(L, offset: s.fit - r, to: xOpen)
@@ -294,7 +312,7 @@ public enum NeckPocketToolpath {
         h.append(String(format: "; Finish walls: climb (clockwise), one per level%@. Entry: %.0f° ramps.", s.springPass ? " and a spring pass at full depth" : "", s.rampAngle))
         h.append(String(format: "; Feeds: rough %.0f, finish %.0f, plunge %.0f, rapid %.0f mm/min", s.feed, s.finishFeed, s.plungeFeed, cnc.rapidFeed))
         h.append("; Estimated run time: " + GCodeWriter.formatTime(tp.totalTime))
-        for w in warnings(board: L, neck: neck, s) { h.append("; WARNING: " + w) }
+        for w in warnings(board: L, neck: neck, s, body: body) { h.append("; WARNING: " + w) }
         return NeckPocketJob(toolpath: tp, header: h)
     }
 

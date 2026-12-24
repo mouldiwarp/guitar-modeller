@@ -109,4 +109,21 @@ import simd
         var p = ProjectFile(); p.neck.heelBodyClearance = 7.5
         #expect(try ProjectFile.decode(p.encoded()).neck.heelBodyClearance == 7.5)
     }
+
+    /// With a body the automatic pocket reaches the body's edge across its width (the furthest point), and the heel's
+    /// full depth runs past it, so there's no "gap under the heel" warning. With no body it's the heel's flat, as before.
+    @Test func autoPocketReachesTheBodyEdge() throws {
+        let s = NeckPocketSettings()
+        let body = roundBody(neckEnd: flatEnd - 10, radius: 60)
+        #expect(NeckPocketToolpath.length(board: board, neck: neck, s) == flatEnd)
+        let e = try #require(NeckPocketToolpath.bodyEdge(board: board, neck: neck, s, body: body))
+        let len = NeckPocketToolpath.length(board: board, neck: neck, s, body: body)
+        #expect(len >= e.far && len < e.far + 0.11)
+        #expect(e.far > e.near + 1)   // the round end really is curved across the pocket
+        #expect(!NeckPocketToolpath.warnings(board: board, neck: neck, s, body: body).contains { $0.contains("gap under it") })
+        var manual = s; manual.manualLength = true; manual.length = e.far - 2
+        #expect(NeckPocketToolpath.warnings(board: board, neck: neck, manual, body: body).contains { $0.contains("can't go in") })
+        // A body far from the heel isn't used.
+        #expect(NeckPocketToolpath.bodyEdge(board: board, neck: neck, s, body: roundBody(neckEnd: 600, radius: 60)) == nil)
+    }
 }

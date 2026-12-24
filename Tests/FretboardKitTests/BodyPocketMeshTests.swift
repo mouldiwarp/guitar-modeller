@@ -132,7 +132,9 @@ import simd
 
     @Test func pocketStopsShortOfALongBody() {
         // The body runs 40 mm past the pocket's open end: the pocket is closed at the end the cutter reaches.
-        let s = NeckPocketSettings()
+        // (The automatic length follows the body, so this is a pocket length set by hand.)
+        var s = NeckPocketSettings()
+        s.manualLength = true; s.length = NeckModel.heelFlatEnd(board: L, neck: neck)
         let xEnd = NeckPocketToolpath.openEnd(board: L, neck: neck, s)
         let body = oval(end: xEnd + 40)
         let m = body.mesh(board: L, neck: neck, pocket: s)

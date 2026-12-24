@@ -740,7 +740,7 @@ struct BodyPanel: View {
     private var layout: FretboardLayout { store.layout }
     private var boardWidth: Double { store.params.lastFretWidth }
     private var bassSide: Double { BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY) }
-    private var pocketLength: Double { NeckPocketToolpath.length(board: layout, neck: project.neck, project.pocket) }
+    private var pocketLength: Double { NeckPocketToolpath.length(board: layout, neck: project.neck, project.pocket, body: project.body.shape) }
 
     private var placement: Result<BodyTrace.Placement, Error>? {
         guard let r = editor.reference() else { return nil }
@@ -1183,7 +1183,7 @@ struct BodyCanvas: View {
 
     private var layout: FretboardLayout { store.layout }
     private var bassSide: Double { BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY) }
-    private var pocketLength: Double { NeckPocketToolpath.length(board: layout, neck: project.neck, project.pocket) }
+    private var pocketLength: Double { NeckPocketToolpath.length(board: layout, neck: project.neck, project.pocket, body: project.body.shape) }
 
     private var placement: BodyTrace.Placement? {
         guard let r = editor.reference() else { return nil }
