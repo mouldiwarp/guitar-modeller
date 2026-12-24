@@ -22,7 +22,7 @@ final class ZoomSCNView: SCNView {
     var zoomTarget = SCNVector3Zero
     /// Called when the view is resized before the user has moved the camera, so framing can follow the new shape.
     var onResize: (() -> Void)?
-    private var userMoved = false
+    private(set) var userMoved = false
     private var lastSize = CGSize.zero
 
     override func layout() {

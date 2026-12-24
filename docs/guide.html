@@ -10,21 +10,23 @@ code{font-family:Menlo,monospace;font-size:9pt;background:#f2f2f2;padding:0 1mm}
 .note{background:#fbf5e4;border-left:3px solid #c5a059;padding:2mm 3mm;margin:3mm 0;break-inside:avoid}
 .pb{break-before:page}.sub{color:#666;font-size:11pt}
 </style></head><body>
-<h1>Neck Modeller</h1><div class="sub">User guide – design a fretboard and a matching neck, machine the board and the neck pocket, and cut the fret slots. Version 2.1 (formerly Fretboard Modeller 1.0).</div>
+<h1>Neck Modeller</h1><div class="sub">User guide – design a fretboard, a body and a matching neck, see the whole guitar together, machine the board and the neck pocket, and cut the fret slots. Version 2.1 (formerly Fretboard Modeller 1.0).</div>
 
 <h2>1. Overview</h2>
-<p>Neck Modeller has eight tabs that share one set of board dimensions; the neck is a separate part built to match the board:</p>
+<p>Neck Modeller works in four steps, in order: <b>1 Fretboard</b>, <b>2 Body</b>, <b>3 Neck</b>, <b>4 Guitar</b>. Each step builds on the ones before it: the body is scaled from the board, the neck is built to fit both, and the Guitar step puts them together. The Neck Pocket and Fret Template are <b>optional</b> CNC jobs, for builds that use them; leave them out for a more hand-made build. The two Defaults tabs hold the starting values for new projects.</p>
 <table><tr><th>Tool</th><th>Opened from</th><th>Produces</th></tr>
-<tr><td><b>Fretboard Designer</b></td><td>Tab 1 (⌘1)</td><td>3D fretboard, measurements, binary <code>.stl</code> (mm)</td></tr>
-<tr><td><b>Markers</b></td><td>Tab 2 (⌘2)</td><td>Fret dots and a traced 12th-fret inlay in the model, plus their own G-code files</td></tr>
-<tr><td><b>Toolpath</b></td><td>Tab 3 (⌘3)</td><td>G-code (<code>.nc</code>) for GRBL or Duet machines, with animated playback</td></tr>
-<tr><td><b>Neck Designer</b></td><td>Tab 4 (⌘4)</td><td>3D neck matching the board: carve, heel, headstock, truss rod, carbon slots, cross-section, STL</td></tr>
-<tr><td><b>Neck Pocket</b></td><td>Beside Neck Designer (⌘8)</td><td>G-code for the matching neck pocket in the body, a separate job</td></tr>
-<tr><td><b>Fret Template</b></td><td>Tab 5 (⌘5)</td><td>Marker-hole G-code for the chop-saw fret slot jig</td></tr>
-<tr><td><b>Fretboard Defaults</b></td><td>Tab 6 (⌘6)</td><td>Starting values for the board, CNC jobs and machine</td></tr>
-<tr><td><b>Neck Defaults</b></td><td>Tab 7 (⌘7)</td><td>Starting values for the neck; values taken from the board shown locked</td></tr></table>
-<p>Launch it from Spotlight (⌘ Space, “Neck Modeller”) after running <code>./make_app.sh</code>. The tabs run along the top of the one window (⌘1 to ⌘8). Toolpath is unavailable while the Fretboard Designer inputs are invalid. On first launch it copies the saved defaults of Fretboard Modeller 1.x, if present, and opens its <code>.fretboard</code> projects; the 1.x app and its files are not changed.</p>
-<p><b>Projects:</b> File › New Project (⌘N), Open… (⌘O), Save (⌘S) and Save As… (⇧⌘S) work with <code>.fretboard</code> files, which hold the board dimensions, the neck, CNC settings, markers, marker job settings and the inlay image itself. The project name is shown in the header; an amber dot (and “Edited” in the window title) means unsaved changes, and New, Open and Quit ask before discarding them. Generated toolpaths are not saved; press GENERATE again after opening.</p>
+<tr><td><b>Fretboard Designer</b></td><td>Step 1 (⌘1)</td><td>3D fretboard, measurements, binary <code>.stl</code> (mm)</td></tr>
+<tr><td><b>Markers</b></td><td>Step 1 (⌘5)</td><td>Fret dots and a traced 12th-fret inlay in the model, plus their own G-code files</td></tr>
+<tr><td><b>Toolpath</b></td><td>Step 1 (⌘6)</td><td>G-code (<code>.nc</code>) for GRBL or Duet machines, with animated playback</td></tr>
+<tr><td><b>Body Designer</b></td><td>Step 2 (⌘2)</td><td>Body outline traced from a photo or drawn by hand, a library of outlines, 3D view, <code>.stl</code>, <code>.svg</code> and <code>.dxf</code></td></tr>
+<tr><td><b>Neck Designer</b></td><td>Step 3 (⌘3)</td><td>3D neck matching the board and body: carve, heel, headstock, truss rod, carbon slots, cross-section, STL</td></tr>
+<tr><td><b>Guitar</b></td><td>Step 4 (⌘4)</td><td>The whole guitar assembled, and pulled apart into its parts</td></tr>
+<tr><td><b>Neck Pocket</b></td><td>Optional (⌘7)</td><td>G-code for the matching neck pocket in the body, a separate job</td></tr>
+<tr><td><b>Fret Template</b></td><td>Optional (⌘8)</td><td>Marker-hole G-code for the chop-saw fret slot jig</td></tr>
+<tr><td><b>Fretboard Defaults</b></td><td>Defaults (⌘9)</td><td>Starting values for the board, CNC jobs and machine</td></tr>
+<tr><td><b>Neck Defaults</b></td><td>Defaults (⌘0)</td><td>Starting values for the neck; values taken from the board shown locked</td></tr></table>
+<p>Launch it from Spotlight (⌘ Space, “Neck Modeller”) after running <code>./make_app.sh</code>. The tabs run along the top of the one window, grouped by step. Under them the <b>step strip</b> shows each step as done, to do or with a problem; click a step to go to it, or use <b>BACK</b> and <b>NEXT</b> (⌘[ and ⌘]). Toolpath is unavailable while the Fretboard Designer inputs are invalid. On first launch it copies the saved defaults of Fretboard Modeller 1.x, if present, and opens its <code>.fretboard</code> projects; the 1.x app and its files are not changed.</p>
+<p><b>Projects:</b> File › New Project (⌘N), Open… (⌘O), Save (⌘S) and Save As… (⇧⌘S) work with <code>.fretboard</code> files, which hold the board dimensions, the body outline, the neck, CNC settings, markers, marker job settings and the inlay image itself. The project name is shown in the header; an amber dot (and “Edited” in the window title) means unsaved changes, and New, Open and Quit ask before discarding them. Generated toolpaths are not saved; press GENERATE again after opening.</p>
 
 <h2>2. Fretboard Designer</h2>
 <img src="img/designer.png">
@@ -88,28 +90,47 @@ code{font-family:Menlo,monospace;font-size:9pt;background:#f2f2f2;padding:0 1mm}
 <p>Pick the G-code dialect in the Toolpath tab: <b>GRBL</b> (any GRBL machine) or <b>Duet / RepRapFirmware</b>. Choosing one loads its machine limits (fast travel, max feed, max spindle speed) and recalculates the feeds, which you can change. The GRBL output uses <code>G94</code> and <code>G54</code>, <code>M3 S&lt;rpm&gt;</code> followed by a 5 second <code>G4</code> spin-up for the VFD spindle, <code>(parenthesis)</code> comments on their own lines, no feed word on rapids, and ends with <code>M5</code> and <code>M2</code>. It runs from a USB sender or an offline controller.</p>
 <p>Duet / RepRapFirmware: <code>G21</code>, <code>G90</code>, <code>G17</code>, explicit <code>G0</code>/<code>G1</code> with feed rates, header comments describing the job, and a section comment per operation. Check the output against your machine's configuration before the first run, and test above the stock.</p>
 
-<h2 class="pb">4. Neck Designer</h2>
+<h2 class="pb">4. Body Designer</h2>
+<img src="img/body.png">
+<p>The <b>Body Designer</b> makes the outline of the guitar body, in the same frame as the board: X0 at the heel end of the board, the centre line along Y0, bass at the top. The body is drawn with the board and neck over it (<b>NECK</b>), so you can see where the neck pocket and heel meet the body's edge.</p>
+<h3>Tracing a photo</h3>
+<p>Photograph the body from straight above with the neck or fretboard on it, then press <b>IMPORT PHOTO…</b>. The photo is scaled from the board's width at the last fret, taken from the Fretboard Designer. Photos are kept for this session only and are never saved in the project.</p>
+<ul><li><b>Level it:</b> LEVEL FROM A STRING, then click a string at the bridge end and again toward the neck; the photo turns so the strings run straight across with the neck to the right. The rotate buttons (and [ and ] over the photo, with Shift for 1°) fine-tune it; GRID helps.</li>
+<li><b>Reference:</b> click the bass and treble edges of the board at the last fret, the centre line (not needed once levelled from a string), and then inside the body to select it. <b>BACKGROUND</b> finds the edges from the background instead, for a body that is hard to pick out.</li>
+<li><b>TRACE</b> turns the selection into an outline of editable points. <b>RESTART TRACE</b> clears the reference points and levelling to start the photo again.</li></ul>
+<h3>Editing the outline</h3>
+<p>Drag points to move them; double-click the curve to add one; ⌥-click or Delete removes one. Shift-drag a box round points (or turn on <b>SELECT BOX</b>) to pick several, ⌘A to pick all, and drag any picked point to move them together. ⌘Z undoes. <b>START FROM A PLAIN OUTLINE</b> gives a simple shape to work from without a photo.</p>
+<p>The <b>Shape</b> section has the name, “inspired by”, the <b>thickness</b>, the size, and the body's edge across the neck pocket. If the edge is uneven across the pocket the app says so: tidy the points at the neck end, or delete them, for a straight edge. <b>Pocket length</b> here is the same setting as on the Neck Pocket tab; AUTO sets it from the body's edge.</p>
+<h3>3D, library and export</h3>
+<p><b>3D</b> shows the body as the STL will be: the blank at its thickness, with the neck pocket cut when NECK is on. Orbit, zoom and measure as in the Fretboard Designer; FIT re-frames it. The <b>library</b> keeps outlines (not photos) for reuse in any project: SAVE AS NEW, UPDATE IN LIBRARY, DELETE FROM LIBRARY, and CHOOSE FROM LIBRARY to load one. <b>STL</b>, <b>SVG</b> and <b>DXF</b> export the body; the SVG and DXF are the outline in mm, for CAM or a router template.</p>
+<p><b>RESET ALL</b> clears the photo and the outline to start the body again; <b>UNDO RESET</b> brings it back.</p>
+
+<h2 class="pb">5. Neck Designer</h2>
 <img src="img/neck.png">
 <p>The neck is a separate part, modelled from the fretboard's own outline so the two always fit: scale, frets, widths, fretboard thickness, nut style and truss-rod cutout all come from the Fretboard Designer. Depths marked “with board” include the fretboard.</p>
 <table><tr><th>Setting</th><th>What it does</th></tr>
 <tr><td>Carve</td><td>Depth at the 1st and 12th fret and a shape at each (≈1.5 V, 2 C, 2.5 full C, 3.5+ U), shoulder under the board edge, extra bass-side depth. <b>Templates</b> from Fender, Gibson, PRS, Ibanez, Jackson and GM-Guitars (GM4, GM8), or <b>traced</b> curves imported from drawings of a real neck at several frets.</td></tr>
 <tr><td>Cross-section</td><td>Pane beside the 3D view: the profile at frets 1, 5, 7 and 12 with depth, width and bass / treble thickness; slider to scrub along the neck; COMPARE overlays another template.</td></tr>
-<tr><td>Heel</td><td>Body join fret (default 16). The heel is flat from halfway between the fret before the join and the join fret, ready to hand-carve to the body. Heel depth and curve length.</td></tr>
+<tr><td>Heel</td><td>Body join fret (default 16), heel depth and curve length. With no body, the heel is flat from halfway between the fret before the join and the join fret, ready to hand-carve to the body. With a body from the Body Designer, the heel follows the body's shape: it stays at full depth to the body's edge plus the <b>heel clearance past body edge</b> (5 mm by default) on each line along the neck, then curves up, so the curve starts 5 mm beyond the edge of the body.</td></tr>
 <tr><td>Headstock</td><td>Flat, 14.5 mm thick by default, stepping down on a concave curve between the nut and the 1st fret. Shapes: 6 Inline, 6 Inline (reverse), 3+3. Tuner holes are 6 mm; on 6 Inline the posts are placed so the strings run straight through the nut.</td></tr>
 <tr><td>Straight past the nut</td><td>Automatic: 5 mm (room for a Les Paul style nut), or 0 with a Fender-style nut slot. Can be set by hand; AUTO restores it.</td></tr>
 <tr><td>Truss rod</td><td>None, spoke wheel at the heel (wider, deeper adjuster end; wheel recess, default 20 mm, warns rather than blocks) or headstock access.</td></tr>
 <tr><td>Carbon fibre</td><td>0–2 slots with width, depth, spacing and end gaps.</td></tr></table>
 <p><b>EXPORT NECK STL</b> writes a watertight mesh in the board's coordinates, ready for CAM (for example SwarfPath, including two-sided cutting). The view buttons (3D, top, side, heel end, nut end) and <b>RE-CENTRE</b> work as in the Fretboard Designer.</p>
 <img src="img/neck-defaults.png">
-<p><b>Neck Defaults</b> (⌘7) holds the starting values for every new project's neck. Values that come from the fretboard are listed with a lock, showing where to change them; they can't be edited there.</p>
+<p><b>Neck Defaults</b> (⌘0) holds the starting values for every new project's neck. Values that come from the fretboard are listed with a lock, showing where to change them; they can't be edited there.</p>
 
-<h3 class="pb">Neck Pocket</h3>
+<h2 class="pb">6. Guitar</h2>
+<img src="img/guitar.png">
+<p>The <b>Guitar</b> step shows the whole guitar put together: the body with its neck pocket cut, the neck sitting in the pocket and the fretboard on the neck, all from the current design. <b>EXPLODE</b> (or the slider) lifts the neck out of the pocket and the board off the neck, so each part and how they fit can be seen; <b>ASSEMBLE</b> puts them back. BODY, NECK and BOARD show or hide each part. The view buttons and RE-CENTRE work as elsewhere. It needs a body (step 2) and a valid neck (step 3); a note in the corner says what is missing.</p>
+
+<h3 class="pb">Neck Pocket (optional)</h3>
 <img src="img/pocket.png">
-<p>The <b>Neck Pocket</b> tab (⌘8) writes G-code for the pocket in the guitar body that the neck's heel sits in. It is a separate job on a different piece of stock, with its own work origin: <b>Z0 on the body surface</b>, <b>Y0 on the guitar's centre line</b> and <b>X0 where the square heel end of the fretboard sits</b> (ignoring any spoke-wheel cutout). +X runs toward the neck.</p>
+<p>The <b>Neck Pocket</b> tab (⌘7) writes G-code for the pocket in the guitar body that the neck's heel sits in. It is a separate job on a different piece of stock, with its own work origin: <b>Z0 on the body surface</b>, <b>Y0 on the guitar's centre line</b> and <b>X0 where the square heel end of the fretboard sits</b> (ignoring any spoke-wheel cutout). +X runs toward the neck.</p>
 <table><tr><th>Setting</th><th>What it does</th></tr>
 <tr><td>Board top above body</td><td>9 mm by default. The automatic pocket depth puts the top of the fretboard at its thickest point (the centre line at the heel) this far above the body.</td></tr>
 <tr><td>Pocket depth</td><td>Automatic from the above, or typed in; AUTO restores it.</td></tr>
-<tr><td>Length</td><td>From X0 to the body edge. Automatic: the flat of the heel, before it curves up.</td></tr>
+<tr><td>Length</td><td>From X0 to the open end. Automatic: with a body, the furthest point of the body's edge across the pocket (the heel stays full depth past it); with no body, the flat of the heel, before it curves up. Can be typed in; AUTO restores it. A warning shows if a typed length is shorter than the body's edge, because the neck could not go in.</td></tr>
 <tr><td>Fit tolerance (± per side)</td><td>Starts at 0: the walls are cut exactly on the neck's outline, the calculated perfect fit. + makes the pocket larger, − smaller, by that much on every wall; use it to calibrate for your machine and bit. The heel corners are the board's corner radius plus this, which a 6 mm bit cuts exactly.</td></tr>
 <tr><td>Run past the body edge</td><td>How far the passes run on past the open end, so the walls carry no entry marks.</td></tr>
 <tr><td>Body thickness</td><td>The block shown in the view (45 mm by default) and a check on the depth.</td></tr>
@@ -117,7 +138,7 @@ code{font-family:Menlo,monospace;font-size:9pt;background:#f2f2f2;padding:0 1mm}
 <tr><td>Spring pass</td><td>A last wall pass at full depth with nothing left to cut; takes out the bit's deflection, making the fit slightly looser.</td></tr></table>
 <p>Each depth level is ramped in from the open end, cleared in a zigzag and cut round the walls leaving 0.25 mm of wood (fixed; it does not change the fit). The walls are then finished level by level, climb milling (clockwise). The view shows the block with its pocket, the neck and board in place (<b>NECK</b>), see-through (<b>X-RAY</b>) and the cutter path (<b>PATH</b>). <b>EXPORT POCKET G-CODE</b> and <b>SEND</b> work as in the other tabs.</p>
 
-<h2 class="pb">5. Fret Template</h2>
+<h2 class="pb">7. Fret Template (optional)</h2>
 <img src="img/template.png">
 <p>Creates the drilled-hole template used to position a jig for cutting fret slots on a chop saw. Fret positions come from <code>d = L · (1 − 1/2<sup>n/12</sup>)</code>, measured from the nut. Fret 0 is X0 and all holes lie on Y0. The Fender nut channel is not marked on the template: with a Fender-style nut it is machined from the Toolpath tab.</p>
 <table><tr><th>Setting</th><th>Default</th></tr>
@@ -127,11 +148,11 @@ code{font-family:Menlo,monospace;font-size:9pt;background:#f2f2f2;padding:0 1mm}
 <tr><td>Comments</td><td>( ) or ; style</td></tr></table>
 <p>The table lists each fret's distance from the nut and spacing from the previous fret; the preview shows the G-code. <b>EXPORT G-CODE</b> saves <code>fret-slot-template-&lt;scale in&gt;-&lt;frets&gt;.nc</code>. The output is GRBL-style (ends with <code>M30</code>) and starts the spindle (<code>M3 S…</code>, then a spin-up pause) at the machine limits' max spindle speed and stops it with <code>M5</code> at the end. With a manual spindle (max spindle 0 on a non-GRBL machine) it has no spindle commands, so run the drill by hand. Safe Z comes from the machine limits. Holes are at the fret centrelines; no blade-kerf offset is applied.</p>
 
-<h2>6. Building and testing</h2>
+<h2>8. Building and testing</h2>
 <table><tr><td><code>./make_app.sh</code></td><td>Builds the release app and installs it to ~/Applications (Spotlight-launchable).</td></tr>
 <tr><td><code>swift run FretboardApp</code></td><td>Runs from the command line.</td></tr>
 <tr><td><code>swift test</code></td><td>Runs the test suite (see the README for the Command-Line-Tools-only flags).</td></tr></table>
-<h2>7. Troubleshooting</h2>
+<h2>9. Troubleshooting</h2>
 <table><tr><th>Symptom</th><th>Fix</th></tr>
 <tr><td>Status badge red in the Fretboard Designer</td><td>Read the message; e.g. heel narrower than nut, radius too small for the width, or cutout too big.</td></tr>
 <tr><td>Toolpath says blank is too small / too thin</td><td>Increase the blank size or thickness; see the minimum shown under Min. blank thickness.</td></tr>

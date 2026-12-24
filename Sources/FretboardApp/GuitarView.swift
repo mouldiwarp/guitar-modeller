@@ -129,7 +129,9 @@ struct GuitarViewer: NSViewRepresentable {
         scene.rootNode.addChildNode(c.modelNode)
         c.modelNode.eulerAngles.x = -.pi / 2
         let cam = SCNCamera()
-        cam.zNear = 1; cam.zFar = 20000; cam.fieldOfView = 35
+        cam.zNear = 1; cam.zFar = 20000; cam.fieldOfView = 38
+        // The guitar is long and the view wide: fit the width, not the height.
+        cam.projectionDirection = .horizontal
         c.cameraNode.camera = cam
         scene.rootNode.addChildNode(c.cameraNode)
         view.pointOfView = c.cameraNode
@@ -146,19 +148,27 @@ struct GuitarViewer: NSViewRepresentable {
 
     func updateNSView(_ view: SCNView, context: Context) {
         let c = context.coordinator
+        c.lift = explode * (Self.neckLift + Self.boardLift)
         if c.builtVersion != version {
             c.builtVersion = version
             c.bodyNode.geometry = body.map { PocketViewer.flatGeometry($0, color: NSColor(calibratedRed: 0.62, green: 0.50, blue: 0.36, alpha: 1)) }
             c.neckNode.geometry = neck.map { NeckViewer.Coordinator.geometry($0, color: NSColor(calibratedRed: 0.86, green: 0.71, blue: 0.48, alpha: 1)) }
             c.boardNode.geometry = board.map { NeckViewer.Coordinator.geometry($0, color: NSColor(calibratedRed: 0.30, green: 0.17, blue: 0.10, alpha: 1)) }
+            let old = c.bounds
             c.bounds = Self.bounds([body.map { ($0, 0.0) }, neck.map { ($0, neckOffset) }, board.map { ($0, neckOffset) }])
-            if !c.framed, c.bounds != nil { c.framed = true; c.frame(preset: preset) }
+            // Frame on first show, and again when the parts change size (the neck arriving after its build, a part
+            // hidden), unless the camera has been moved by hand.
+            if let b = c.bounds, old.map({ simd_distance($0.0, b.0) + simd_distance($0.1, b.1) > 1 }) ?? true,
+               !(c.view?.userMoved ?? false) {
+                c.frame(preset: c.lastPreset)
+            }
         }
         c.neckNode.position = SCNVector3(0, 0, neckOffset + explode * Self.neckLift)
         c.boardNode.position = SCNVector3(0, 0, neckOffset + explode * (Self.neckLift + Self.boardLift))
         if c.lastPresetToken != presetToken {
             c.lastPresetToken = presetToken
             c.lastPreset = preset
+            c.view?.resetUserMoved()
             c.frame(preset: preset)
         }
     }
@@ -179,9 +189,11 @@ struct GuitarViewer: NSViewRepresentable {
         let modelNode = SCNNode(), bodyNode = SCNNode(), neckNode = SCNNode(), boardNode = SCNNode()
         let cameraNode = SCNNode()
         weak var view: ZoomSCNView?
-        var builtVersion = -1, lastPresetToken = 0, framed = false
+        var builtVersion = -1, lastPresetToken = 0
         var lastPreset: ViewPreset = .iso
         var bounds: (SIMD3<Double>, SIMD3<Double>)?
+        /// How far the exploded parts are lifted now, so a view frames them where they are.
+        var lift = 0.0
 
         override init() {
             super.init()
@@ -189,17 +201,18 @@ struct GuitarViewer: NSViewRepresentable {
         }
 
         func frame(preset: ViewPreset) {
-            let (lo, hi) = bounds ?? (SIMD3(-300, -200, -50), SIMD3(700, 200, 50))
+            var (lo, hi) = bounds ?? (SIMD3(-300, -200, -50), SIMD3(700, 200, 50))
+            hi.z += lift
             let centre = (lo + hi) / 2
             let size = max(hi.x - lo.x, hi.y - lo.y, 100)
             let dir: SIMD3<Double>, up: SIMD3<Double>
-            var dist = size * 1.7
+            var dist = size * (preset == .iso ? 1.8 : 1.6)
             switch preset {
             case .iso: dir = simd_normalize(SIMD3(0.45, -0.75, 0.65)); up = SIMD3(0, 0, 1)
             case .top: dir = SIMD3(0, 0, 1); up = SIMD3(0, 1, 0)
             case .side: dir = SIMD3(0, -1, 0); up = SIMD3(0, 0, 1)
-            case .heelEnd: dir = SIMD3(-1, 0, 0); up = SIMD3(0, 0, 1); dist = max(hi.y - lo.y, 200) * 2.2
-            case .nutEnd: dir = SIMD3(1, 0, 0); up = SIMD3(0, 0, 1); dist = max(hi.y - lo.y, 200) * 2.2
+            case .heelEnd: dir = SIMD3(-1, 0, 0); up = SIMD3(0, 0, 1); dist = max(hi.y - lo.y, 200) * 1.8
+            case .nutEnd: dir = SIMD3(1, 0, 0); up = SIMD3(0, 0, 1); dist = max(hi.y - lo.y, 200) * 1.8
             }
             func world(_ p: SIMD3<Double>) -> SCNVector3 { SCNVector3(p.x, p.z, -p.y) }
             cameraNode.position = world(centre + dir * dist)
