@@ -1182,7 +1182,9 @@ struct BodyPanel: View {
             HStack(alignment: .top, spacing: 8) {
                 Text(project.pocket.manualLength
                      ? "Set by hand (the same setting as the Neck Pocket tab's length)."
-                     : String(format: "Automatic: %.1f mm, the flat of the heel. Type a length to set it by hand.", NeckModel.heelFlatEnd(board: layout, neck: project.neck)))
+                     : NeckPocketToolpath.bodyEdge(board: layout, neck: project.neck, project.pocket, body: project.body.shape) != nil
+                     ? String(format: "Automatic: %.1f mm, to the body's edge across the pocket (its furthest point). Type a length to set it by hand.", pocketLength)
+                     : String(format: "Automatic: %.1f mm, the flat of the heel. Type a length to set it by hand.", pocketLength))
                     .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if project.pocket.manualLength {

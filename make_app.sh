@@ -10,7 +10,7 @@ DEST="${1:-$HOME/Applications}"
 # the bundle identifier. With none of these set it makes an ad-hoc signed, single-architecture local build.
 SIGN="${SIGN_IDENTITY:--}"
 BUNDLE_ID="${BUNDLE_ID:-local.neck.modeller}"
-VERSION="${VERSION:-2.2.0}"
+VERSION="${VERSION:-2.2.1}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 APP="$DEST/Neck Modeller.app"
 
