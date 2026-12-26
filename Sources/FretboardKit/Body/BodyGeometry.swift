@@ -174,7 +174,7 @@ extension BodyGeometry {
     }
 
     /// The outline as 1:1 SVG (mm), in body coordinates: +X to the right, +Y up (the SVG's own y is flipped).
-    public static func svg(_ ring: [P], name: String) -> String {
+    public static func svg(_ ring: [P], name: String, lines: [BodyShape.PlanLine] = []) -> String {
         let r = counterClockwise(ring)
         guard !r.isEmpty else { return "" }
         let b = Geometry2D.bounds([r])
@@ -186,19 +186,23 @@ extension BodyGeometry {
             .replacingOccurrences(of: ">", with: "&gt;")
         // Where body (0, 0) is on the page: the centre line and the heel end of the board.
         let ox = -b.min.x + pad, oy = b.max.y + pad
+        let extra = lines.filter { $0.points.count > 1 }.map { l in
+            let q = l.points.map { "\(f($0.x - b.min.x + pad)),\(f(b.max.y - $0.y + pad))" }.joined(separator: " ")
+            return "\n  <\(l.closed ? "polygon" : "polyline") id=\"\(l.layer)\" points=\"\(q)\" fill=\"none\" stroke=\"red\" stroke-width=\"0.25\"/>"
+        }.joined()
         return """
         <?xml version="1.0" encoding="UTF-8"?>
         <svg xmlns="http://www.w3.org/2000/svg" width="\(f(w))mm" height="\(f(h))mm" viewBox="0 0 \(f(w)) \(f(h))">
           <title>\(title)</title>
           <!-- 1:1 in mm. Body origin (heel end of the fretboard on the centre line) at (\(f(ox)), \(f(oy))). -->
-          <polygon points="\(pts)" fill="none" stroke="black" stroke-width="0.25"/>
+          <polygon points="\(pts)" fill="none" stroke="black" stroke-width="0.25"/>\(extra)
         </svg>
 
         """
     }
 
     /// The outline as a DXF (R12 / AC1009, mm, a closed POLYLINE), in body coordinates.
-    public static func dxf(_ ring: [P]) -> String {
+    public static func dxf(_ ring: [P], lines: [BodyShape.PlanLine] = []) -> String {
         let r = counterClockwise(ring)
         var s = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n"
         s += "0\nSECTION\n2\nENTITIES\n"
@@ -206,7 +210,15 @@ extension BodyGeometry {
         for p in r {
             s += String(format: "0\nVERTEX\n8\nBODY\n10\n%.4f\n20\n%.4f\n30\n0.0\n", p.x, p.y)
         }
-        s += "0\nSEQEND\n8\nBODY\n0\nENDSEC\n0\nEOF\n"
+        s += "0\nSEQEND\n8\nBODY\n"
+        for l in lines where l.points.count > 1 {
+            s += "0\nPOLYLINE\n8\n\(l.layer)\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n\(l.closed ? 1 : 0)\n"
+            for p in l.points {
+                s += String(format: "0\nVERTEX\n8\n%@\n10\n%.4f\n20\n%.4f\n30\n0.0\n", l.layer, p.x, p.y)
+            }
+            s += "0\nSEQEND\n8\n\(l.layer)\n"
+        }
+        s += "0\nENDSEC\n0\nEOF\n"
         return s
     }
 }

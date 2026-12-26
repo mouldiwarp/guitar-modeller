@@ -53,7 +53,7 @@ struct NeckSectionPane: View {
             HStack(spacing: 6) {
                 FieldCaption("Fret")
                 Slider(value: $fret, in: 0...lastFret).tint(Theme.gold)
-                Text(String(format: "%.1f", fret)).font(Theme.caption(10.5)).foregroundStyle(Theme.amber).frame(width: 30)
+                SliderValueBox(value: $fret, range: 0...lastFret)
             }
             HStack(spacing: 4) {
                 ForEach([1.0, 5, 7, 12], id: \.self) { f in

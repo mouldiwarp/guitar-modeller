@@ -86,6 +86,10 @@ struct ModelViewer: NSViewRepresentable {
     /// For a mesh that isn't the fretboard (the body): no frets or dimensions are drawn and the camera frames this box
     /// (model coordinates) instead of the board.
     var fit: (min: SIMD3<Double>, max: SIMD3<Double>)? = nil
+    /// Lines drawn on the model (the body's saddle line).
+    var marks: [(SIMD3<Double>, SIMD3<Double>)] = []
+    /// Turned over to show the underside, still lit from above.
+    var flipped = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -130,6 +134,13 @@ struct ModelViewer: NSViewRepresentable {
         let c = context.coordinator
         c.picksBinding = $picks
         c.fit = fit
+        if c.flipped != flipped {
+            c.flipped = flipped
+            c.modelNode.eulerAngles.x = flipped ? .pi / 2 : -.pi / 2
+            c.frame(preset: preset, layout: layout)
+        }
+        c.markNode.childNodes.forEach { $0.removeFromParentNode() }
+        for (a, b) in marks { c.markNode.addChildNode(Coordinator.stroke(a, b, color: Coordinator.markColor)) }
 
         if c.builtVersion != meshVersion || c.builtOnce == false {
             c.rebuild(mesh: mesh, layout: layout, slotted: slottedFrets)
@@ -156,6 +167,9 @@ struct ModelViewer: NSViewRepresentable {
         let dimNode = SCNNode()
         let pickNode = SCNNode()
         let cameraNode = SCNNode()
+        let markNode = SCNNode()
+        var flipped = false
+        static let markColor = NSColor(srgbRed: 0x5F / 255, green: 0xE0 / 255, blue: 0xF0 / 255, alpha: 1)
         weak var view: ZoomSCNView?
         var picksBinding: Binding<[SIMD3<Double>]>?
         var builtVersion = -1
@@ -166,7 +180,7 @@ struct ModelViewer: NSViewRepresentable {
 
         override init() {
             super.init()
-            [boardNode, fretNode, dimNode, pickNode].forEach { modelNode.addChildNode($0) }
+            [boardNode, fretNode, dimNode, pickNode, markNode].forEach { modelNode.addChildNode($0) }
         }
 
         static let slotColor = NSColor(srgbRed: 0xE0 / 255, green: 0x6C / 255, blue: 0x75 / 255, alpha: 1)
@@ -202,7 +216,7 @@ struct ModelViewer: NSViewRepresentable {
         }
 
         func rebuild(mesh: IndexedMesh, layout L: FretboardLayout, slotted: Set<Int> = []) {
-            boardNode.geometry = Self.geometry(from: mesh)
+            boardNode.geometry = Self.geometry(from: mesh, smoothTop: fit == nil, smoothBack: fit != nil)
             fretNode.childNodes.forEach { $0.removeFromParentNode() }
             dimNode.childNodes.forEach { $0.removeFromParentNode() }
             guard fit == nil else { return }
@@ -213,7 +227,8 @@ struct ModelViewer: NSViewRepresentable {
         // MARK: Geometry
 
         /// Smooth normals on the curved top surface, flat normals everywhere else.
-        static func geometry(from mesh: IndexedMesh) -> SCNGeometry {
+        static func geometry(from mesh: IndexedMesh, smoothTop: Bool = true, smoothBack: Bool = false,
+                             color: NSColor = NSColor(calibratedRed: 0.36, green: 0.20, blue: 0.12, alpha: 1)) -> SCNGeometry {
             var positions: [SCNVector3] = []
             var normals: [SCNVector3] = []
             var indices: [Int32] = []
@@ -223,7 +238,7 @@ struct ModelViewer: NSViewRepresentable {
             for i in 0..<mesh.triangleCount {
                 let t = mesh.triangle(i)
                 let n = t.normal
-                if n.z > 0.2 {
+                if (smoothTop && n.z > 0.2) || (smoothBack && n.z < -0.2) {
                     isTop[i] = true
                     let tri = mesh.triangles[i]
                     for v in [tri.x, tri.y, tri.z] { smooth[Int(v)] += n }
@@ -251,12 +266,24 @@ struct ModelViewer: NSViewRepresentable {
                 elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
             )
             let mat = SCNMaterial()
-            mat.diffuse.contents = NSColor(calibratedRed: 0.36, green: 0.20, blue: 0.12, alpha: 1)
+            mat.diffuse.contents = color
             mat.specular.contents = NSColor(white: 0.35, alpha: 1)
             mat.shininess = 0.35
             mat.lightingModel = .blinn
             g.materials = [mat]
             return g
+        }
+
+        /// A line with some width to it, so it shows at any distance.
+        static func stroke(_ a: SIMD3<Double>, _ b: SIMD3<Double>, color: NSColor, width: Double = 1.4) -> SCNNode {
+            let d = b - a, length = simd_length(d)
+            let box = SCNBox(width: length, height: width, length: 0.4, chamferRadius: 0)
+            let m = SCNMaterial(); m.diffuse.contents = color; m.emission.contents = color; m.lightingModel = .constant
+            box.materials = [m]
+            let n = SCNNode(geometry: box)
+            n.position = SCNVector3((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2)
+            n.eulerAngles.z = atan2(d.y, d.x)
+            return n
         }
 
         static func lines(_ segs: [(SIMD3<Double>, SIMD3<Double>)], color: NSColor) -> SCNNode {
@@ -355,10 +382,12 @@ struct ModelViewer: NSViewRepresentable {
             }
             var dist = d
             if (preset == .heelEnd || preset == .nutEnd) && fit == nil { dist = 220 }
-            func world(_ p: SIMD3<Double>) -> SCNVector3 { SCNVector3(p.x, p.z, -p.y) }
-            let eye = center + dir * dist
-            cameraNode.position = world(eye)
-            cameraNode.look(at: world(center), up: world(upModel), localFront: SCNVector3(0, 0, -1))
+            func world(_ p: SIMD3<Double>) -> SCNVector3 { flipped ? SCNVector3(p.x, -p.z, p.y) : SCNVector3(p.x, p.z, -p.y) }
+            // The camera stays where it is when the model is turned over: only the model (and so its centre) moves.
+            func still(_ p: SIMD3<Double>) -> SCNVector3 { SCNVector3(p.x, p.z, -p.y) }
+            let target = world(center), off = still(dir * dist)
+            cameraNode.position = SCNVector3(target.x + off.x, target.y + off.y, target.z + off.z)
+            cameraNode.look(at: target, up: still(upModel), localFront: SCNVector3(0, 0, -1))
             view?.useCamera(cameraNode, target: world(center))
         }
 

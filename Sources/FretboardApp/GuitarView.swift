@@ -11,9 +11,8 @@ struct GuitarView: View {
     @EnvironmentObject var neckStore: NeckStore
     @State private var preset: ViewPreset = .iso
     @State private var presetToken = 0
-    @State private var bodyMesh: IndexedMesh?
-    @State private var bodyVersion = 0
-    @AppStorage("guitarExplode") private var explode = 0.0
+    @StateObject private var bodyCache = BodyMesh.Cache()
+        @AppStorage("guitarExplode") private var explode = 0.0
     @AppStorage("guitarShowBody") private var showBody = true
     @AppStorage("guitarShowNeck") private var showNeck = true
     @AppStorage("guitarShowBoard") private var showBoard = true
@@ -23,9 +22,9 @@ struct GuitarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            GuitarViewer(body: showBody ? bodyMesh : nil, neck: showNeck ? neckStore.mesh : nil, board: showBoard ? store.mesh : nil,
+            GuitarViewer(body: showBody ? bodyCache.mesh : nil, saddle: showBody ? saddle : nil, neck: showNeck ? neckStore.mesh : nil, board: showBoard ? store.mesh : nil,
                          neckOffset: neckOffset, explode: explode,
-                         version: bodyVersion &* 31 &+ neckStore.version &* 7 &+ store.meshVersion &* 3
+                         version: bodyCache.version &* 31 &+ neckStore.version &* 7 &+ store.meshVersion &* 3
                             &+ ((showBody ? 1 : 0) + (showNeck ? 2 : 0) + (showBoard ? 4 : 0)) &* 1_000_003,
                          preset: preset, presetToken: presetToken)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -67,6 +66,7 @@ struct GuitarView: View {
         .onChange(of: project.neck) { _ in rebuild() }
         .onChange(of: project.pocket) { _ in rebuild() }
         .onChange(of: project.body.shape) { _ in rebuild() }
+        .onChange(of: project.body.showNeck) { _ in rebuild() }
         .onChange(of: store.meshVersion) { _ in rebuild() }
         .onChange(of: store.errors) { _ in rebuild() }
         .onChange(of: store.markers.strings) { _ in rebuild() }
@@ -77,7 +77,7 @@ struct GuitarView: View {
             project.body.shape == nil ? "No body yet: make one in step 2 (Body)." : nil,
             !store.errors.isEmpty ? "Fix the fretboard in step 1 first." : nil,
             !neckStore.errors.isEmpty ? "The neck has problems: see step 3 (Neck)." : nil,
-        ].compactMap { $0 }
+        ].compactMap { $0 } + bodyCache.warnings
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(lines, id: \.self) { Text($0) }
@@ -92,12 +92,16 @@ struct GuitarView: View {
     private func rebuild() {
         neckStore.update(board: store.params, boardErrors: store.errors, neck: project.neck, strings: store.markers.strings,
                          body: project.body.shape)
+        // The assembled guitar always has its neck pocket, whatever the Body tab is showing.
         if let shape = project.body.shape, store.errors.isEmpty {
-            bodyMesh = shape.mesh(board: layout, neck: project.neck, pocket: project.pocket)
-        } else {
-            bodyMesh = nil
+            bodyCache.update(.init(shape, store: store, project: project, pocketed: true))
         }
-        bodyVersion &+= 1
+    }
+
+    private var saddle: (SIMD3<Double>, SIMD3<Double>)? {
+        guard let shape = project.body.shape, store.errors.isEmpty else { return nil }
+        let b = shape.bridge ?? BridgeMarker(), x = b.x(layout)
+        return (SIMD3(x, -b.span / 2, 0.4), SIMD3(x, b.span / 2, 0.4))
     }
 }
 
@@ -105,6 +109,7 @@ struct GuitarView: View {
 /// of the neck, so each part can be seen on its own.
 struct GuitarViewer: NSViewRepresentable {
     let body: IndexedMesh?
+    let saddle: (SIMD3<Double>, SIMD3<Double>)?
     let neck: IndexedMesh?
     let board: IndexedMesh?
     let neckOffset: Double
@@ -151,7 +156,9 @@ struct GuitarViewer: NSViewRepresentable {
         c.lift = explode * (Self.neckLift + Self.boardLift)
         if c.builtVersion != version {
             c.builtVersion = version
-            c.bodyNode.geometry = body.map { PocketViewer.flatGeometry($0, color: NSColor(calibratedRed: 0.62, green: 0.50, blue: 0.36, alpha: 1)) }
+            c.bodyNode.geometry = body.map { ModelViewer.Coordinator.geometry(from: $0, smoothTop: false, smoothBack: true, color: NSColor(calibratedRed: 0.62, green: 0.50, blue: 0.36, alpha: 1)) }
+            c.bodyNode.childNodes.forEach { $0.removeFromParentNode() }
+            if body != nil, let saddle { c.bodyNode.addChildNode(ModelViewer.Coordinator.stroke(saddle.0, saddle.1, color: ModelViewer.Coordinator.markColor)) }
             c.neckNode.geometry = neck.map { NeckViewer.Coordinator.geometry($0, color: NSColor(calibratedRed: 0.86, green: 0.71, blue: 0.48, alpha: 1)) }
             c.boardNode.geometry = board.map { NeckViewer.Coordinator.geometry($0, color: NSColor(calibratedRed: 0.30, green: 0.17, blue: 0.10, alpha: 1)) }
             let old = c.bounds

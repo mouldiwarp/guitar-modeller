@@ -275,7 +275,7 @@ final class BodyEditor: ObservableObject {
     /// Pointer position over the canvas (nil when not over it), for wheel zoom and keys.
     var hover: CGPoint?
 
-    enum Drag { case point(Int), group(CGPoint, [Int: BP]), box(CGPoint, Set<Int>), pan(CGPoint), ignore }
+    enum Drag { case point(Int), group(CGPoint, [Int: BP]), box(CGPoint, Set<Int>), pan(CGPoint), pickup(Pickup.Slot, CGPoint, Double), bevelMove(CGPoint, BP), bevelTurn(BP, Double), ignore }
     var drag: Drag?
 
     // Undo: (shape id, points before the change)
@@ -762,7 +762,7 @@ struct BodyView: View {
             LatchButton(title: "UNDER-PHOTO", on: showPhoto && editor.photo != nil, tint: Theme.haze) { showPhoto.toggle() }.frame(width: 96)
                 .disabled(editor.photo == nil)
                 .help("Show the photo faintly under the outline (this session only; photos are never saved)")
-            Text(editor.mode == .outline ? "Drag points · ⇧-drag a box to pick several · double-click the curve to add · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
+            Text(editor.mode == .outline ? "Drag points, pickups and the forearm line · ⇧-drag a box to pick several · double-click the curve to add · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
                  : editor.mode == .model ? "Drag to orbit · ⌘-scroll or pinch to zoom · click two points to measure · FIT to reset"
                                          : "Click to place the current point · drag to pan · scroll to zoom")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
@@ -780,6 +780,10 @@ struct BodyView: View {
 
     enum ExportKind: String { case stl, svg, dxf }
 
+    private func planLines(_ shape: BodyShape) -> [BodyShape.PlanLine] {
+        shape.planLines(board: layout, bassSide: BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY))
+    }
+
     private func export(_ kind: ExportKind) {
         guard let shape = project.body.shape else { return }
         let panel = NSSavePanel()
@@ -787,13 +791,22 @@ struct BodyView: View {
         let stem = shape.displayName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         panel.nameFieldStringValue = "\(stem).\(kind.rawValue)"
         panel.message = "The body outline, 1:1 in mm. X0 = heel end of the board, Y0 = centre line"
-            + (kind == .stl ? ", Z0 = body top." + (project.body.showNeck ? " With the neck pocket cut (NECK is on)." : " The plain blank (NECK is off).") : ".")
+            + (kind == .stl ? ", Z0 = body top." + (project.body.showNeck ? " With the neck pocket cut (NECK is on)." : " No neck pocket (NECK is off).") + " Pickup routs and carves included."
+               : ". The saddle line, pickup routs and carve edges are on their own layers.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             switch kind {
-            case .stl: try STLWriter.binary(BodyMesh.mesh(shape, project: project, layout: layout)).write(to: url, options: .atomic)
-            case .svg: try BodyGeometry.svg(shape.outline(), name: shape.displayName).write(to: url, atomically: true, encoding: .utf8)
-            case .dxf: try BodyGeometry.dxf(shape.outline()).write(to: url, atomically: true, encoding: .utf8)
+            case .stl: let input = BodyMesh.Input(shape, store: store, project: project)
+                let built = input.build()
+                if !built.warnings.isEmpty {
+                    let alert = NSAlert()
+                    alert.messageText = "Check before cutting"
+                    alert.informativeText = built.warnings.joined(separator: "\n")
+                    alert.runModal()
+                }
+                try STLWriter.binary(built.mesh).write(to: url, options: .atomic)
+            case .svg: try BodyGeometry.svg(shape.outline(), name: shape.displayName, lines: planLines(shape)).write(to: url, atomically: true, encoding: .utf8)
+            case .dxf: try BodyGeometry.dxf(shape.outline(), lines: planLines(shape)).write(to: url, atomically: true, encoding: .utf8)
             }
         } catch { NSAlert(error: error).runModal() }
     }
@@ -801,27 +814,51 @@ struct BodyView: View {
 
 // MARK: - 3D
 
-/// The body mesh the 3D view shows and the STL exports: with the neck pocket cut when the neck is shown, else the blank.
+/// The body mesh the 3D view shows and the STL exports: with the neck pocket cut when the neck is shown.
 @MainActor
 enum BodyMesh {
-    static func mesh(_ shape: BodyShape, project: ProjectController, layout: FretboardLayout) -> IndexedMesh {
-        project.body.showNeck ? shape.mesh(board: layout, neck: project.neck, pocket: project.pocket) : shape.mesh()
+    /// Everything the mesh is made from, so it can be built away from the main thread.
+    struct Input: Equatable, Sendable {
+        var shape: BodyShape, board: FretboardParameters, neck: NeckParameters, pocket: NeckPocketSettings
+        var pocketed: Bool, bassSide: Double
+
+        @MainActor init(_ shape: BodyShape, store: ModelStore, project: ProjectController, pocketed: Bool? = nil) {
+            self.shape = shape; board = store.layout.params; neck = project.neck; pocket = project.pocket
+            self.pocketed = pocketed ?? project.body.showNeck
+            bassSide = BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY)
+        }
+
+        nonisolated func build() -> (mesh: IndexedMesh, warnings: [String]) {
+            shape.build(board: FretboardLayout(board), neck: neck, pocket: pocket, pocketed: pocketed, bassSide: bassSide)
+        }
     }
 
-    /// Remakes the mesh only when something it is made from changes (it takes a few milliseconds).
+    /// Remakes the mesh when something it is made from changes. Carves take a moment, so it is built in the background
+    /// and, while something is being dragged, only the latest state is built.
     @MainActor final class Cache: ObservableObject {
-        struct Key: Equatable {
-            var shape: BodyShape, board: FretboardParameters, neck: NeckParameters, pocket: NeckPocketSettings, pocketed: Bool
-        }
-        private var key: Key?
-        private(set) var mesh: IndexedMesh?
+        private var wanted: Input?
+        private var building = false
+        @Published private(set) var mesh: IndexedMesh?
+        @Published private(set) var warnings: [String] = []
         private(set) var version = 0
 
-        func update(_ k: Key, project: ProjectController, layout: FretboardLayout) {
-            guard k != key else { return }
-            key = k
-            mesh = BodyMesh.mesh(k.shape, project: project, layout: layout)
-            version += 1
+        func update(_ input: Input) {
+            guard input != wanted else { return }
+            wanted = input
+            if !building { start() }
+        }
+
+        private func start() {
+            guard let input = wanted else { return }
+            building = true
+            Task {
+                let built = await Task.detached(priority: .userInitiated) { input.build() }.value
+                version += 1
+                warnings = built.warnings
+                mesh = built.mesh
+                building = false
+                if wanted != input { start() }
+            }
         }
     }
 }
@@ -833,16 +870,64 @@ struct Body3DView: View {
     @EnvironmentObject var project: ProjectController
     @ObservedObject var editor: BodyEditor
     @StateObject private var cache = BodyMesh.Cache()
+    @State private var back = false
 
     var body: some View {
         if let shape = project.body.shape {
             let layout = store.layout
-            let _ = cache.update(.init(shape: shape, board: layout.params, neck: project.neck, pocket: project.pocket,
-                                       pocketed: project.body.showNeck), project: project, layout: layout)
-            if let m = cache.mesh {
-                ModelViewer(mesh: m, layout: layout, meshVersion: cache.version, preset: .iso, presetToken: editor.modelFitToken,
-                            showFrets: false, showDimensions: false, picks: $editor.modelPicks, fit: (m.boundsMin, m.boundsMax))
+            let input = BodyMesh.Input(shape, store: store, project: project)
+            let bridge = shape.bridge ?? BridgeMarker()
+            let x = bridge.x(layout)
+            Group {
+                if let m = cache.mesh {
+                    ModelViewer(mesh: m, layout: layout, meshVersion: cache.version, preset: .iso, presetToken: editor.modelFitToken,
+                                showFrets: false, showDimensions: false, picks: $editor.modelPicks, fit: (m.boundsMin, m.boundsMax),
+                                marks: marks(shape, x: x, span: bridge.span), flipped: back)
+                } else {
+                    Color.clear
+                }
             }
+            .onAppear { cache.update(input) }
+            .onChange(of: input) { cache.update($0) }
+            .overlay(alignment: .topTrailing) {
+                HStack(spacing: 4) {
+                    LatchButton(title: "FRONT", on: !back, height: 22) { back = false }.frame(width: 60)
+                    LatchButton(title: "BACK", on: back, height: 22) { back = true }.frame(width: 60)
+                }
+                .padding(12)
+            }
+            .overlay(alignment: .bottomLeading) { BodyWarnings(lines: cache.warnings).padding(12) }
+        }
+    }
+}
+
+extension Body3DView {
+    /// The saddle line on the top, or nothing underneath, plus where the carve on the face in view ends.
+    func marks(_ shape: BodyShape, x: Double, span: Double) -> [(SIMD3<Double>, SIMD3<Double>)] {
+        let side = BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY)
+        let z = back ? -shape.thickness - 0.3 : 0.3
+        var out: [(SIMD3<Double>, SIMD3<Double>)] = back ? [] : [(SIMD3(x, -span / 2, z), SIMD3(x, span / 2, z))]
+        let fields = shape.carveFields(outline: BodyGeometry.counterClockwise(shape.outline()), bassSide: side)
+        if !back, let f = fields.top { out.append((SIMD3(f.line.0.x, f.line.0.y, z), SIMD3(f.line.1.x, f.line.1.y, z))) }
+        if back, let line = fields.back?.boundary() {
+            // Dashed, so it reads as a guide rather than an edge.
+            for i in stride(from: 0, to: line.count - 1, by: 2) {
+                out.append((SIMD3(line[i].x, line[i].y, z), SIMD3(line[i + 1].x, line[i + 1].y, z)))
+            }
+        }
+        return out
+    }
+}
+
+struct BodyWarnings: View {
+    let lines: [String]
+    var body: some View {
+        if !lines.isEmpty {
+            VStack(alignment: .leading, spacing: 4) { ForEach(lines, id: \.self) { Text($0) } }
+                .font(Theme.heading(11.5)).foregroundStyle(Theme.amber)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.obsidian.opacity(0.85)))
+                .allowsHitTesting(false)
         }
     }
 }
@@ -892,6 +977,7 @@ struct BodyPanel: View {
                 photoSection
                 if editor.photo != nil { referenceSection; traceSection }
                 shapeSection
+                if project.body.shape != nil { BodyFeatureSections() }
                 librarySection
             }
             .padding(14)
@@ -1061,7 +1147,7 @@ struct BodyPanel: View {
             if !editor.usingCutout { HStack(spacing: 8) {
                 FieldCaption("Tolerance")
                 LevelSlider(value: $editor.tolerance, range: 0.02...0.5)
-                LedReadout(text: String(format: "%.0f%%", editor.tolerance * 100), size: 10.5).frame(width: 44)
+                SliderValueBox(value: $editor.tolerance, range: 0.02...0.5, decimals: 0, unit: "%", scale: 100)
             }
             .help(editor.edgeSource == .body
                   ? "How far a colour may be from the clicked one and still count as body. Raise it if the selection stops short; lower it if it spills onto the background."
@@ -1267,7 +1353,7 @@ struct BodyPanel: View {
                     LatchButton(title: "DELETE FROM LIBRARY", on: false, tint: Theme.danger, height: 22) { deleteFromLibrary(shape) }
                 }
             }
-            Text("The library keeps outlines only (\(library.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))).")
+            Text("The library keeps the outline with its pickups and carves (\(library.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))).")
                 .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             if let e = library.lastError {
                 Text(e).font(.system(size: 10.5)).foregroundStyle(Theme.danger)
@@ -1505,6 +1591,18 @@ struct BodyCanvas: View {
         let pts = shape?.points ?? []
         let picked = editor.selection
         let box = editor.box
+        let lines = shape?.planLines(board: layout, bassSide: bassSide) ?? []
+        let routable = shape.map { s in
+            Set(s.routs(board: layout, outline: BodyGeometry.counterClockwise(outline),
+                        pocket: showNeck ? NeckPocketToolpath.region(board: layout, neck: project.neck, project.pocket, body: s) : [],
+                        bassSide: bassSide).kept.map { "PICKUP_\($0.pickup.slot.rawValue.uppercased())" })
+        } ?? []
+        let marker = shape.map { $0.bridge ?? BridgeMarker() }
+        let scale = layout.params.scaleLength
+        let saddleX = marker?.x(layout) ?? 0
+        let pickups = shape?.pickups ?? []
+        let carveDepth = shape?.forearm?.depth ?? 0
+        let routLayout = layout
         let edge = shape?.neckEdgeX
         let bass = bassSide
 
@@ -1564,6 +1662,48 @@ struct BodyCanvas: View {
                     ctx.draw(Text(String(format: "BODY EDGE %.1f", edge)).font(Theme.caption(10)).foregroundColor(off ? Theme.warn : Theme.ok),
                              at: CGPoint(x: q.x - 8, y: q.y + 10), anchor: .topTrailing)
                 }
+            }
+            // Carve edges, pickup routs and the saddle line
+            for line in lines where line.points.count > 1 {
+                var path = Path()
+                path.addLines(line.points.map(xf.v))
+                if line.closed { path.closeSubpath() }
+                if line.layer.hasPrefix("PICKUP") {
+                    let ok = routable.contains(line.layer)
+                    ctx.fill(path, with: .color((ok ? Theme.offwhite : Theme.danger).opacity(0.14)))
+                    ctx.stroke(path, with: .color(ok ? Theme.offwhite : Theme.danger), lineWidth: 1.4)
+                } else if line.layer == "SADDLE" {
+                    ctx.stroke(path, with: .color(Theme.ok), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                } else if line.layer == "FOREARM_CARVE" {
+                    ctx.stroke(path, with: .color(Theme.amber), lineWidth: 2)
+                    // Square handles to turn it by.
+                    for f in Self.turnHandles {
+                        let q = xf.v(line.points[0] + (line.points[1] - line.points[0]) * f)
+                        let box = Path(CGRect(x: q.x - 4.5, y: q.y - 4.5, width: 9, height: 9))
+                        ctx.fill(box, with: .color(Theme.obsidian))
+                        ctx.stroke(box, with: .color(Theme.amber), lineWidth: 1.6)
+                    }
+                    ctx.draw(Text(String(format: "FOREARM %.1f mm", carveDepth)).font(Theme.caption(9.5)).foregroundColor(Theme.amber),
+                             at: xf.v((line.points[0] + line.points[1]) / 2), anchor: .topLeading)
+                } else {
+                    ctx.stroke(path, with: .color(Theme.haze.opacity(0.85)), style: StrokeStyle(lineWidth: 1.3, dash: [2, 4]))
+                    ctx.draw(Text("BELLY (BACK)").font(Theme.caption(9.5)).foregroundColor(Theme.haze),
+                             at: xf.v(line.points[line.points.count / 6]), anchor: .center)
+                }
+            }
+            if let marker {
+                let top = xf.v(BP(saddleX, marker.span / 2 + 14)), bottom = xf.v(BP(saddleX, -marker.span / 2 - 14))
+                var tick = Path()
+                tick.move(to: top); tick.addLine(to: bottom)
+                ctx.stroke(tick, with: .color(Theme.ok.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                let label = marker.setback == 0 ? String(format: "SADDLE · %.0f SCALE", scale)
+                    : String(format: "SADDLE · %.0f SCALE %+.1f", scale, marker.setback)
+                ctx.draw(Text(label).font(Theme.caption(10)).foregroundColor(Theme.ok),
+                         at: CGPoint(x: top.x, y: min(top.y, bottom.y) - 3), anchor: .bottom)
+            }
+            for p in pickups {
+                let c = p.centre(board: routLayout)
+                ctx.draw(Text("\(p.slot.rawValue.uppercased())").font(Theme.caption(9)).foregroundColor(Theme.offwhite), at: xf.v(c))
             }
             // Control points
             for (i, p) in pts.enumerated() {
@@ -1633,6 +1773,11 @@ struct BodyCanvas: View {
                     editor.selected = i
                     editor.drag = .point(i)
                 }
+            } else if !flags.contains(.shift), !editor.boxMode, let d = bevelGrab(g.startLocation, xf: xf) {
+                editor.drag = d
+            } else if let s = project.body.shape, !flags.contains(.shift), !editor.boxMode,
+                      let p = (s.pickups ?? []).first(where: { Geometry2D.contains($0.ring(board: layout, bassSide: bassSide), xf.b(g.startLocation)) }) {
+                editor.drag = .pickup(p.slot, g.startLocation, p.fromSaddle)
             } else if flags.contains(.shift) || editor.boxMode {
                 editor.drag = .box(g.startLocation, flags.contains(.shift) ? editor.selection : [])
             } else {
@@ -1647,6 +1792,19 @@ struct BodyCanvas: View {
             guard let n = project.body.shape?.points.count else { return }
             let d = xf.b(g.location) - xf.b(start)
             for (j, p) in orig where j < n { project.body.shape?.points[j] = p + d }
+        case .pickup(let slot, let start, let from):
+            // Pickups stay on the centre line, so only the movement along the body counts.
+            let d = xf.b(g.location).x - xf.b(start).x
+            project.body.shape?[slot]?.fromSaddle = ((from + d) * 10).rounded() / 10
+        case .bevelMove(let start, let from):
+            guard let s = project.body.shape, var bevel = s.forearm else { return }
+            let to = from + xf.b(g.location) - xf.b(start)
+            bevel.hold(at: to, outline: editor.outline(s.points), bassSide: bassSide)
+            project.body.shape?.forearm = bevel
+        case .bevelTurn(let pivot, let end):
+            let v = (xf.b(g.location) - pivot) * end
+            let a = atan2(v.y, v.x * bassSide) * 180 / .pi
+            project.body.shape?.forearm?.angle = min(Bevel.angles.upperBound, max(Bevel.angles.lowerBound, a.rounded()))
         case .box(let start, let before):
             let rect = CGRect(x: min(start.x, g.location.x), y: min(start.y, g.location.y),
                               width: abs(g.location.x - start.x), height: abs(g.location.y - start.y))
@@ -1660,6 +1818,28 @@ struct BodyCanvas: View {
         default:
             break
         }
+    }
+
+    private static let turnHandles = [0.15, 0.85]
+
+    /// A drag starting on the forearm line: its square handles turn it, anywhere else on it moves it.
+    private func bevelGrab(_ q: CGPoint, xf: CanvasXf) -> BodyEditor.Drag? {
+        guard let s = project.body.shape, var bevel = s.forearm else { return nil }
+        let outline = editor.outline(s.points)
+        guard let f = BevelField(bevel, outline: outline, bassSide: bassSide) else { return nil }
+        let (a, b) = f.line, mid = (a + b) / 2
+        for (i, h) in Self.turnHandles.enumerated() {
+            let v = xf.v(a + (b - a) * h)
+            if hypot(v.x - q.x, v.y - q.y) < 10 {
+                // Turn about the middle of the line, so it stays where it is.
+                bevel.hold(at: mid, outline: outline, bassSide: bassSide)
+                project.body.shape?.forearm = bevel
+                return .bevelTurn(mid, i == 0 ? -1 : 1)
+            }
+        }
+        guard Geometry2D.segmentDistance(xf.b(q), a, b) * xf.scale < 7,
+              let held = bevel.anchor(outline: outline, bassSide: bassSide) else { return nil }
+        return .bevelMove(q, held)
     }
 
     private func insertPoint(at q: CGPoint, xf: CanvasXf) {

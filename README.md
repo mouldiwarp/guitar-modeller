@@ -17,7 +17,7 @@ Four steps, in order: **1 Fretboard → 2 Body → 3 Neck → 4 Guitar**, with a
 | **Fretboard Defaults** | | ⌘9 | Starting values for the board, CNC jobs and machine. |
 | **Neck Defaults** | | ⌘0 | Starting values for the neck, with the board's values shown locked. |
 
-Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer; 2.2 added the Body Designer and the assembled Guitar view. Version 1.0 was released as **Fretboard Modeller** (tag `v1.0.0`); 2.0 opens its `.fretboard` projects and, on first launch, copies its saved defaults (the 1.x app and its files are left untouched).
+Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer; 2.2 added the Body Designer and the assembled Guitar view; 2.3 added the bridge line, pickup routs, forearm and belly carves and the adjustable heel curve. Version 1.0 was released as **Fretboard Modeller** (tag `v1.0.0`); 2.0 opens its `.fretboard` projects and, on first launch, copies its saved defaults (the 1.x app and its files are left untouched).
 
 A full illustrated walk-through is in [`docs/Neck-Modeller-User-Guide.pdf`](docs/Neck-Modeller-User-Guide.pdf).
 
@@ -55,6 +55,7 @@ The body outline is made in the same frame as the board, with the board and neck
 - **From a photo:** photograph the body from above with the neck or fretboard on it. It is scaled from the board's width at the last fret. The background is removed on import (an option, on by default; macOS 14 or later), using Apple's on-device subject detection; photos are never saved.
 - **Tracing** runs in five steps: level from a string, bass edge, treble edge, centre line, body, with a red-dot sight as the pointer. TRACE turns the selection into editable points.
 - **Editing and export:** drag, add, delete or box-select points; keep outlines in a library; see the body in 3D with the neck pocket cut; export STL, SVG or DXF.
+- **Bridge, pickups and carves:** the saddle line at the scale length; humbucker, P90 or single-coil routs in any combination at neck, middle and bridge, dragged or typed into place; adjustable forearm and belly carves. The starting rout sizes are typical values: check them against your pickups.
 
 ## Guitar
 ![Guitar](docs/img/guitar.png)
@@ -142,7 +143,7 @@ Requires macOS 13+ and a Swift 5.9+ toolchain (Command Line Tools are enough).
 
 ```sh
 xcrun notarytool store-credentials "gm-notary" --apple-id YOU@EXAMPLE.COM --team-id TEAMID --password APP-SPECIFIC-PASSWORD   # once
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.neckmodeller ./scripts/release.sh 2.2.0
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.neckmodeller ./scripts/release.sh 2.3.0
 ```
 
 Instead of a keychain profile, notarization can use an App Store Connect API key: set `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`.

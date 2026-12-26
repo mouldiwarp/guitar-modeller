@@ -182,6 +182,7 @@ struct NeckDefaultsView: View {
                         range: 2...max(2, board.fretCount))
             num("Heel depth (with board)", \.heelDepth)
             num("Heel curve length", \.heelTransition)
+            HeelCurveControl(value: Binding(get: { neck.heelCurve }, set: { defaults.file.project.neck.heelCurve = $0 }))
             num("Heel clearance past body edge", \.heelBodyClearance)
             note("The heel is flat to halfway between the fret before the join and the join fret, for carving by hand to suit the body.")
         }

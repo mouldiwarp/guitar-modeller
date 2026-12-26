@@ -245,13 +245,20 @@ public struct NeckModel {
     /// Depth of the back below z = 0 (positive).
     public func depth(_ x: Double, _ y: Double) -> Double {
         let carve = carveDepth(x, y)
-        // Heel: flat at full depth up to heelStart (heelFlatEnd, or past the body's edge), then an S-curve into the
-        // carve over heelTransition.
-        let ht = (x - heelStart(y)) / max(1, p.heelTransition)
-        let w = 1 - Self.smooth(ht)
+        // Heel: flat at full depth up to heelStart (heelFlatEnd, or past the body's edge), then into the carve over
+        // heelTransition, convex, straight or concave.
+        let w = Self.heelShare((x - heelStart(y)) / max(1, p.heelTransition), curve: p.heelCurve)
         let neck = carve + max(0, heelDepth(x, y) - carve) * w
         // Headstock.
         return flatDepth(x, y, neck: neck)
+    }
+
+    /// How much of the heel's extra depth is left `u` of the way along its curve (1 at the heel, 0 at the neck).
+    /// Straight when `curve` is 0; above it hollows, falling away from the heel and easing into the neck; below it
+    /// bulges, easing out of the heel. At ±1 the curve is a cubic.
+    static func heelShare(_ u: Double, curve: Double) -> Double {
+        let t = min(1, max(0, u)), c = max(-1, min(1, curve)), k = 1 + 2 * abs(c)
+        return c >= 0 ? pow(1 - t, k) : 1 - pow(t, k)
     }
 
     public func bottomZ(_ x: Double, _ y: Double) -> Double { -depth(x, y) }

@@ -17,10 +17,24 @@ extension BodyShape {
     /// `BodyGeometry.bodyWithPocket`). The pocket runs out to `NeckPocketToolpath.openEnd`, so where the body ends
     /// inside that it is open; a body that runs on past it leaves the pocket closed there, as the cutter would.
     /// A pocket with no depth gives the plain blank (`mesh()`).
-    public func mesh(board L: FretboardLayout, neck: NeckParameters, pocket s: NeckPocketSettings, perSpan: Int = 16) -> IndexedMesh {
-        let depth = NeckPocketToolpath.depth(board: L, neck: neck, s)
-        return BodyGeometry.bodyWithPocket(outline: outline(perSpan: perSpan), thickness: thickness,
-                                           pocket: NeckPocketToolpath.region(board: L, neck: neck, s, body: self), depth: depth)
+    public func mesh(board L: FretboardLayout, neck: NeckParameters, pocket s: NeckPocketSettings, perSpan: Int = 16,
+                     bassSide: Double = BodyTrace.bassSideY) -> IndexedMesh {
+        build(board: L, neck: neck, pocket: s, bassSide: bassSide, perSpan: perSpan).mesh
+    }
+
+    /// The body with whatever is on it, and what had to be left off. `pocketed` false leaves the neck pocket uncut.
+    public func build(board L: FretboardLayout, neck: NeckParameters, pocket s: NeckPocketSettings, pocketed: Bool = true,
+                      bassSide: Double = BodyTrace.bassSideY, perSpan: Int = 16) -> (mesh: IndexedMesh, warnings: [String]) {
+        let depth = pocketed ? NeckPocketToolpath.depth(board: L, neck: neck, s) : 0
+        let ring = outline(perSpan: perSpan)
+        let region = pocketed ? NeckPocketToolpath.region(board: L, neck: neck, s, body: self) : []
+        var warnings: [String] = []
+        if hasFeatures {
+            warnings = routs(board: L, outline: BodyGeometry.counterClockwise(ring), pocket: depth > 0 ? region : [], bassSide: bassSide).warnings
+            if let m = featureMesh(board: L, outline: ring, pocket: region, depth: depth, bassSide: bassSide) { return (m, warnings) }
+            warnings = ["The pickup routs and carves could not be cut into this outline, so they are left out."]
+        }
+        return (BodyGeometry.bodyWithPocket(outline: ring, thickness: thickness, pocket: region, depth: depth), warnings)
     }
 }
 

@@ -244,6 +244,7 @@ struct NeckSetupPanel: View {
                 }
                 NumberField(title: "Heel depth (with board)", value: $project.neck.heelDepth)
                 NumberField(title: "Heel curve length", value: $project.neck.heelTransition)
+                HeelCurveControl(value: $project.neck.heelCurve)
                 if project.body.shape != nil {
                     NumberField(title: "Heel clearance past body edge", value: $project.neck.heelBodyClearance)
                     Text(String(format: "Heel follows the body's edge + %g mm: full depth to there on each line along the neck, then the curve. The join fret still sets the automatic pocket length (%.1f mm).",

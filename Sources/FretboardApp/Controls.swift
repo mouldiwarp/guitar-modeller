@@ -156,6 +156,71 @@ struct NumberField: View {
     }
 }
 
+/// The value beside a slider, which can also be typed. It takes effect on Return or on leaving the box, held to the
+/// slider's range. `scale` is what the value is shown multiplied by (100 for a percentage).
+struct SliderValueBox: View {
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    var decimals = 1
+    var unit = ""
+    var scale = 1.0
+
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    private var shown: String { (value * scale).formatted(.number.precision(.fractionLength(0...decimals)).grouping(.never)) }
+
+    private func commit() {
+        // Untouched text is left alone, so looking at a value doesn't round it.
+        if text != shown {
+            let t = text.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: unit)))
+            if let v = Double(t), v.isFinite { value = min(range.upperBound, max(range.lowerBound, v / scale)) }
+        }
+        text = shown
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            TextField("", text: $text)
+                .focused($focused)
+                .onAppear { text = shown }
+                .onChange(of: value) { _ in text = shown }
+                .onChange(of: focused) { f in if !f { commit() } }
+                .onSubmit(commit)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(Theme.amber)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .frame(width: 46)
+                .gmWell()
+            Text(unit).font(Theme.caption(9.5)).foregroundStyle(Theme.dim).frame(width: 18, alignment: .leading)
+        }
+    }
+}
+
+/// The heel's curve into the neck: convex, straight or concave, or anything between.
+struct HeelCurveControl: View {
+    @Binding var value: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            FieldCaption("Heel curve shape")
+            HStack(spacing: 4) {
+                ForEach([("CONVEX", -0.5), ("STRAIGHT", 0.0), ("CONCAVE", 0.5)], id: \.0) { name, v in
+                    LatchButton(title: name, on: abs(value - v) < 0.005, tint: Theme.gold, height: 20) { value = v }
+                }
+            }
+            HStack(spacing: 6) {
+                LevelSlider(value: $value, range: -1...1).frame(height: 18)
+                SliderValueBox(value: $value, range: -1...1, decimals: 2)
+            }
+        }
+        .help("Seen from the side: below zero the heel bulges into the neck, zero is a straight ramp, above zero it is hollowed.")
+    }
+}
+
 /// Integer stepper: amber readout with lamp − / + buttons.
 struct LampStepper: View {
     let title: String

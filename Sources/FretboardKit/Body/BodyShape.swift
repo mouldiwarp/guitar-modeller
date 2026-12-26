@@ -23,6 +23,13 @@ public struct BodyShape: Codable, Equatable, Sendable, Identifiable {
     public var points: [SIMD2<Double>]
     /// Body blank thickness for the STL, in mm.
     public var thickness: Double
+    // Added after 2.2: optional, so libraries and projects saved before still open.
+    /// The pickups routed into the top, at most one per slot.
+    public var pickups: [Pickup]?
+    /// The forearm bevel (top, bass side) and the belly cut (back, bass side).
+    public var forearm: Bevel?
+    public var belly: Carve?
+    public var bridge: BridgeMarker?
 
     public init(name: String, inspiredBy: String = "", points: [SIMD2<Double>], thickness: Double = 45) {
         self.name = name; self.inspiredBy = inspiredBy; self.points = points; self.thickness = thickness

@@ -76,6 +76,25 @@ func heelFlatToHalfwayBetween15And16(scale: Double, profile: NeckParameters.Carv
     #expect(model.depth(end + n.heelTransition / 2, 0) < full - 0.5)
 }
 
+/// The heel's curve goes from bulging, through a straight ramp, to hollowed, and always joins the two ends.
+@Test func heelCurveShapes() {
+    let board = FretboardLayout(FretboardParameters())
+    func rise(_ curve: Double) -> Double {
+        var n = NeckParameters(); n.heelCurve = curve
+        let model = NeckModel(board: board, neck: n, shape: shapes(board, n)[0])
+        let start = model.heelStart(0), end = start + n.heelTransition
+        #expect(abs(model.depth(start, 0) - (n.heelDepth - board.params.thickness)) < 1e-9)
+        // How far the middle of the curve is below (deeper than) the straight line between its ends.
+        return model.depth((start + end) / 2, 0) - (model.depth(start, 0) + model.depth(end, 0)) / 2
+    }
+    #expect(abs(rise(0)) < 0.2)
+    #expect(rise(-0.5) > 1)
+    #expect(rise(0.5) < -1)
+    #expect(rise(1) < rise(0.5) && rise(-1) > rise(-0.5))
+    var bad = NeckParameters(); bad.heelCurve = 2
+    #expect(!bad.problems(board: board.params).isEmpty)
+}
+
 /// A different body join moves the end of the flat heel with it.
 @Test func heelFollowsTheBodyJoinFret() {
     let board = FretboardLayout(FretboardParameters())
