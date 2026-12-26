@@ -77,6 +77,9 @@ public enum Paint: String, Codable, CaseIterable, Sendable {
     case black, white, cream, fiestaRed, candyRed, lakePlacid, sonicBlue, surfGreen, shellPink
 
     public struct Coat: Sendable {
+        public init(tint: RGB, edge: RGB? = nil, edgeFull: Double = 0, edgeClear: Double = 0, middle: RGB? = nil, solid: RGB? = nil) {
+            self.tint = tint; self.edge = edge; self.edgeFull = edgeFull; self.edgeClear = edgeClear; self.middle = middle; self.solid = solid
+        }
         /// Multiplied into the wood at the middle of the top (white leaves it as it is).
         public var tint: RGB
         /// The colour taken on toward the edge and on the sides, and how far in it starts and finishes (mm).
@@ -143,8 +146,8 @@ public enum Paint: String, Codable, CaseIterable, Sendable {
 }
 
 public enum Sheen: String, Codable, CaseIterable, Sendable {
-    case gloss, satin
-    public var title: String { self == .gloss ? "Gloss" : "Satin" }
+    case gloss, satin, matte
+    public var title: String { rawValue.capitalized }
 }
 
 public enum InlayStock: String, Codable, CaseIterable, Sendable {
@@ -190,11 +193,15 @@ public struct Appearance: Codable, Equatable, Sendable {
     public var bodyWood = Wood.alder
     /// A cap on the body's top, if any.
     public var topWood: Wood? = nil
-    public var bodyPaint = Paint.sunburst3
-    public var bodySheen = Sheen.gloss
+    /// New designs start as raw wood.
+    public var bodyPaint = Paint.natural
+    public var bodySheen = Sheen.matte
     public var neckWood = Wood.maple
-    public var neckPaint = Paint.amber
-    public var neckSheen = Sheen.satin
+    public var neckPaint = Paint.natural
+    public var neckSheen = Sheen.matte
+    /// A colour off the RAL chart, in place of the named finish.
+    public var bodyRAL: Int? = nil
+    public var neckRAL: Int? = nil
     public var boardWood = Wood.rosewood
     public var inlay = InlayStock.pearl
     public var frets = FretStock.nickel
@@ -202,12 +209,14 @@ public struct Appearance: Codable, Equatable, Sendable {
 
     public static let presets: [(name: String, value: Appearance)] = {
         func make(_ f: (inout Appearance) -> Void) -> Appearance { var a = Appearance(); f(&a); return a }
+        func vintage(_ a: inout Appearance) { a.bodyPaint = .sunburst3; a.bodySheen = .gloss; a.neckPaint = .amber; a.neckSheen = .satin }
         return [
-            ("Vintage sunburst", Appearance()),
-            ("Butterscotch blonde", make { $0.bodyWood = .swampAsh; $0.bodyPaint = .butterscotch; $0.boardWood = .maple; $0.inlay = .black }),
-            ("Flame top", make { $0.bodyWood = .mahogany; $0.topWood = .flameMaple; $0.bodyPaint = .cherryBurst; $0.neckWood = .mahogany; $0.neckPaint = .natural; $0.inlay = .cream }),
-            ("Surf green", make { $0.bodyPaint = .surfGreen }),
-            ("Natural walnut", make { $0.bodyWood = .walnut; $0.bodyPaint = .natural; $0.bodySheen = .satin; $0.neckWood = .roastedMaple; $0.neckPaint = .natural; $0.boardWood = .ebony }),
+            ("Raw wood", Appearance()),
+            ("Vintage sunburst", make(vintage)),
+            ("Butterscotch blonde", make { vintage(&$0); $0.bodyWood = .swampAsh; $0.bodyPaint = .butterscotch; $0.boardWood = .maple; $0.inlay = .black }),
+            ("Flame top", make { vintage(&$0); $0.bodyWood = .mahogany; $0.topWood = .flameMaple; $0.bodyPaint = .cherryBurst; $0.neckWood = .mahogany; $0.neckPaint = .natural; $0.inlay = .cream }),
+            ("Surf green", make { vintage(&$0); $0.bodyPaint = .surfGreen }),
+            ("Natural walnut", make { vintage(&$0); $0.bodyWood = .walnut; $0.bodyPaint = .natural; $0.bodySheen = .satin; $0.neckWood = .roastedMaple; $0.neckPaint = .natural; $0.boardWood = .ebony }),
         ]
     }()
 }

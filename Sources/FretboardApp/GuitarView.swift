@@ -13,6 +13,7 @@ struct GuitarView: View {
     @State private var presetToken = 0
     @StateObject private var bodyCache = BodyMesh.Cache()
     @StateObject private var look = GuitarLook()
+    @State private var snap = SnapshotBox()
         @AppStorage("guitarExplode") private var explode = 0.0
     @AppStorage("guitarShowBody") private var showBody = true
     @AppStorage("guitarShowNeck") private var showNeck = true
@@ -26,12 +27,12 @@ struct GuitarView: View {
                             neck: project.neck, nutSlot: project.toolpath.settings.nutSlot, neckZ: neckOffset)
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
-            FinishPanel().frame(width: 260).padding(.leading, 10).padding(.vertical, 10)
+            FinishPanel(picture: { snap.picture() }).padding(.leading, 10).padding(.vertical, 10)
             GuitarViewer(body: showBody ? bodyCache.mesh : nil, saddle: showBody && project.hardware.bridge == nil ? saddle : nil, neck: showNeck ? neckStore.mesh : nil, board: showBoard ? store.mesh : nil,
                          neckOffset: neckOffset, explode: explode,
                          version: bodyCache.version &* 31 &+ neckStore.version &* 7 &+ store.meshVersion &* 3
                             &+ ((showBody ? 1 : 0) + (showNeck ? 2 : 0) + (showBoard ? 4 : 0) + (project.hardware.bridge == nil ? 0 : 8)) &* 1_000_003,
-                         preset: preset, presetToken: presetToken, look: look, lookVersion: look.version)
+                         preset: preset, presetToken: presetToken, look: look, lookVersion: look.version, snap: snap)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .padding(1)
                 .gmCard()
@@ -125,6 +126,7 @@ struct GuitarViewer: NSViewRepresentable {
     let presetToken: Int
     let look: GuitarLook
     let lookVersion: Int
+    let snap: SnapshotBox
 
     /// How far each part moves when fully exploded (mm): the neck up out of the pocket, the board up off the neck.
     static let neckLift = 90.0, boardLift = 60.0
@@ -156,6 +158,7 @@ struct GuitarViewer: NSViewRepresentable {
         scene.rootNode.addChildNode(amb)
         Finishing.light(scene)
         c.view = view
+        snap.view = view
         view.onResize = { [weak c] in c?.frame(preset: c?.lastPreset ?? .iso) }
         return view
     }

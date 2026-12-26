@@ -24,6 +24,29 @@ public enum BridgeHardware: String, Codable, CaseIterable, Sendable {
     public var title: String { self == .tuneOMatic ? "Tune-o-matic" : "Fixed (Hipshot style)" }
 }
 
+/// A surround round a pickup, screwed to the top over its rout.
+public enum PickupRing: String, Codable, CaseIterable, Sendable {
+    case black, cream, nickel, chrome, gold
+    public var title: String {
+        switch self {
+        case .black: "Black"
+        case .cream: "Cream"
+        case .nickel: "Metal: nickel"
+        case .chrome: "Metal: chrome"
+        case .gold: "Metal: gold"
+        }
+    }
+    var material: HardwareMaterial {
+        switch self {
+        case .black: .plastic(RGB(0.035, 0.035, 0.04))
+        case .cream: .plastic(RGB(0.87, 0.82, 0.66))
+        case .nickel: .metal(.nickel)
+        case .chrome: .metal(.chrome)
+        case .gold: .metal(.gold)
+        }
+    }
+}
+
 /// The pickup shown in one rout. Which kind it is comes from the rout.
 public struct PickupStyle: Codable, Equatable, Sendable {
     public var on = false
@@ -31,6 +54,7 @@ public struct PickupStyle: Codable, Equatable, Sendable {
     public var cover: MetalFinish? = nil
     public var bobbins = Bobbins.black
     public var p90 = P90Cover.black
+    public var ring: PickupRing? = nil
     public init() {}
 }
 
@@ -126,6 +150,34 @@ public struct HardwareBuilder: Sendable {
             }
         }
         loft([at(z0, 0), at(z1 - e, 0), at(z1 - e * 0.3, e * 0.3), at(z1, e)], material)
+    }
+
+    /// A flat frame between two outlines with equal point counts, `inner` inside `outer`.
+    mutating func frame(_ outer: [SIMD2<Double>], _ inner: [SIMD2<Double>], _ z0: Double, _ z1: Double, _ material: HardwareMaterial) {
+        guard outer.count == inner.count, outer.count >= 3 else { return }
+        var part = parts[material] ?? HardwarePart(material: material)
+        let n = outer.count
+        func p(_ q: SIMD2<Double>, _ z: Double) -> SIMD3<Double> { SIMD3(q.x, q.y, z) }
+        /// A quad whose face points along `out`.
+        func quad(_ a: SIMD3<Double>, _ b: SIMD3<Double>, _ c: SIMD3<Double>, _ d: SIMD3<Double>, out: SIMD3<Double>) {
+            for t in [[a, b, c], [a, c, d]] {
+                var f = simd_cross(t[1] - t[0], t[2] - t[0])
+                let l = simd_length(f)
+                guard l > 1e-10 else { continue }
+                f /= l
+                let flip = simd_dot(f, out) < 0
+                for i in flip ? [0, 2, 1] : [0, 1, 2] { part.positions.append(t[i]); part.normals.append(flip ? -f : f) }
+            }
+        }
+        for i in 0..<n {
+            let j = (i + 1) % n
+            let away = (outer[i] + outer[j]) / 2 - (inner[i] + inner[j]) / 2
+            let out = SIMD3(away.x, away.y, 0)
+            quad(p(outer[i], z1), p(outer[j], z1), p(inner[j], z1), p(inner[i], z1), out: SIMD3(0, 0, 1))
+            quad(p(outer[i], z0), p(outer[j], z0), p(outer[j], z1), p(outer[i], z1), out: out)
+            quad(p(inner[i], z0), p(inner[j], z0), p(inner[j], z1), p(inner[i], z1), out: -out)
+        }
+        parts[material] = part
     }
 
     /// A round bar from `a` to `b`.
@@ -258,6 +310,21 @@ public struct HardwareModel: Sendable {
         let span = nutSpan + (bridge.span - nutSpan) * f
         let poles = (0..<6).map { -span / 2 + span * Double($0) / 5 }
         let black = RGB(0.035, 0.035, 0.04), cream = RGB(0.87, 0.82, 0.66)
+
+        if let ring = style.ring {
+            // The opening clears the pickup; the outside covers the whole rout, with a screw at each corner.
+            let inner: (w: Double, l: Double, r: Double) = switch p.kind {
+            case .humbucker: (39.4, 70, 4)
+            case .p90: (35, 86.5, 8.5)
+            case .single: (19, 75.5, 9.4)
+            }
+            let w = max(p.width, inner.w) + 7, l = max(p.length + (p.kind == .humbucker ? 14 : 0), inner.l) + 8
+            let height = max(2, min(top - 1.5, 4.5))
+            b.frame(box(0, 0, w, l, 7), box(0, 0, inner.w, inner.l, inner.r), 0, height, ring.material)
+            for dx in [-1.0, 1] {
+                for dy in [-1.0, 1] { b.disc(at(dx * (w / 2 - 4), dy * (l / 2 - 4)), height - 0.2, height + 0.5, radius: 1.8, .metal(.nickel)) }
+            }
+        }
 
         switch p.kind {
         case .humbucker:

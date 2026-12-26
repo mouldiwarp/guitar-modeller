@@ -30,6 +30,8 @@ public struct ProjectFile: Codable, Equatable, Sendable {
     public var appearance = Appearance()
     /// Hardware shown on the finished guitar.
     public var hardware = Hardware()
+    /// RAL references and the paint order.
+    public var paint = PaintJob()
 
     public init() {}
 
@@ -82,6 +84,10 @@ public struct DefaultsFile: Codable, Equatable, Sendable {
         var p = project
         p.image = nil
         p.markers.inlay.artwork = nil
+        // A new design always starts as raw wood with no order: a look or a customer saved with the defaults
+        // (there is nowhere to set either on purpose) is not carried over.
+        p.appearance = Appearance()
+        p.paint = PaintJob()
         return p
     }
 

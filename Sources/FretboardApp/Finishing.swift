@@ -37,6 +37,8 @@ enum Finishing {
     float2 mapSize;
     float3 inlayColour;
     float2 axis;
+    float flake;
+    float haze;
     texture2d<float> planMap;
 
     #pragma declarations
@@ -112,6 +114,15 @@ enum Finishing {
         c = inlayColour * (0.82 + 0.3 * shimmer);
         c += (float3(woodNoise(p * 0.6), woodNoise(p * 0.6 + 9.0), woodNoise(p * 0.6 + 4.0)) - 0.5) * 0.14;
     }
+    // Metallic paint: fine flecks that catch the light differently.
+    if (flake > 0.0) {
+        c *= 1.0 + (woodNoise(p * 2.2) - 0.5) * flake;
+    }
+    // Matte scatters a little light off its surface whatever the colour under it, so it looks paler and chalkier.
+    if (haze > 0.0) {
+        float grey = dot(c, float3(0.299, 0.587, 0.114));
+        c = mix(mix(c, float3(grey), haze), float3(0.62), haze * 0.75);
+    }
     _surface.diffuse = float4(pow(max(c, float3(0.0)), float3(2.2)), 1.0);
     """
 
@@ -136,8 +147,10 @@ enum Finishing {
         let m = SCNMaterial()
         m.lightingModel = .physicallyBased
         m.diffuse.contents = NSColor.white
-        m.metalness.contents = 0.0
-        m.roughness.contents = part == .board ? 0.75 : sheen == .gloss ? 0.16 : 0.6
+        let chart = part == .board ? nil : RALColour.find(part == .body ? a.bodyRAL : a.neckRAL)
+        let metallic = chart?.isMetallic ?? (part != .board && paint.isMetallic)
+        m.metalness.contents = metallic ? 0.45 : 0.0
+        m.roughness.contents = part == .board ? 0.75 : sheen == .gloss ? (metallic ? 0.22 : 0.16) : sheen == .satin ? 0.6 : 1.0
         m.isDoubleSided = true
         m.shaderModifiers = [.geometry: geometryShader, .surface: surface]
 
@@ -151,7 +164,10 @@ enum Finishing {
         let top = part == .body ? a.topWood : nil
         setWood(wood, "A"); setWood(top ?? wood, "B")
         set("capDepth", top == nil ? 0.0 : min(6.0, thickness / 3))
-        let coat = paint.coat
+        var coat = paint.coat
+        if let chart { coat = Paint.Coat(tint: RGB(1, 1, 1), solid: chart.colour) }
+        set("haze", part != .board && sheen == .matte ? 0.12 : 0.0)
+        set("flake", metallic ? (sheen == .matte ? 0.15 : 0.45) : 0.0)
         set("tint", vector(coat.tint))
         set("edgeColour", vector(coat.edge ?? .zero))
         set("middleColour", vector(coat.middle ?? .zero))

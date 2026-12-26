@@ -50,8 +50,25 @@ func fit(_ child: SCNNode, on node: SCNNode, as name: String) {
 /// Woods and finishes, picked from the library.
 struct FinishPanel: View {
     @EnvironmentObject var project: ProjectController
+    /// A picture of the guitar as it is on screen, for the paint order.
+    var picture: () -> NSImage? = { nil }
+    @State private var chart: FinishPart? = nil
+    @State private var order: OrderPicture? = nil
 
     var body: some View {
+        Group {
+            if chart != nil {
+                RALChart(part: Binding(get: { chart ?? .body }, set: { chart = $0 }), close: { chart = nil })
+            } else {
+                choices
+            }
+        }
+        .frame(width: chart == nil ? 260 : 320)
+        .gmCard()
+        .sheet(item: $order) { PaintOrderSheet(picture: $0.image).environmentObject(project) }
+    }
+
+    private var choices: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 Menu {
@@ -64,15 +81,20 @@ struct FinishPanel: View {
                 .frame(maxWidth: .infinity, minHeight: 24)
                 .background(LampFace(on: false, tint: Theme.gold))
 
+                HStack(spacing: 4) {
+                    LatchButton(title: "RAL CHART", on: false, tint: Theme.gold, height: 22) { chart = .body }
+                    LatchButton(title: "PAINT ORDER…", on: false, tint: Theme.gold, height: 22) { order = OrderPicture(image: picture()) }
+                }
+
                 SectionLabel("Body").padding(.top, 4)
                 pick("Wood", \.bodyWood, Wood.bodies, \.title) { $0.grain.light }
                 topRow
-                pick("Finish", \.bodyPaint, Paint.allCases, \.title) { $0.coat.solid ?? $0.coat.tint * project.appearance.bodyWood.grain.light }
+                finish(.body, Paint.allCases)
                 sheen(\.bodySheen)
 
                 SectionLabel("Neck").padding(.top, 4)
                 pick("Wood", \.neckWood, Wood.necks, \.title) { $0.grain.light }
-                pick("Finish", \.neckPaint, Paint.necks, \.title) { $0.coat.solid ?? $0.coat.tint * project.appearance.neckWood.grain.light }
+                finish(.neck, Paint.necks)
                 sheen(\.neckSheen)
 
                 SectionLabel("Fretboard").padding(.top, 4)
@@ -89,7 +111,58 @@ struct FinishPanel: View {
             }
             .padding(12)
         }
-        .gmCard()
+    }
+
+    private func finishColour(_ p: Paint, _ part: FinishPart) -> RGB {
+        p.coat.solid ?? p.coat.tint * (part == .body ? project.appearance.bodyWood : project.appearance.neckWood).grain.light
+    }
+
+    /// The finish, with its RAL number: off the chart, or one of the named finishes and the number the shop has
+    /// given it.
+    @ViewBuilder private func finish(_ part: FinishPart, _ paints: [Paint]) -> some View {
+        let a = project.appearance, job = project.effectivePaint
+        let chartColour = RALColour.find(a.ral(part)), p = a.paint(part)
+        let title = a.finishTitle(part, job)
+        row("Finish", colour: chartColour?.colour ?? finishColour(p, part), title: title) {
+            Button("From the RAL chart…") { chart = part }
+            ForEach(paints, id: \.self) { v in
+                Button(RALColour.find(job.references[v.rawValue]).map { "\(v.title) (RAL \($0.number))" } ?? v.title) {
+                    project.choosePaint(v, for: part)
+                }
+            }
+        }
+        if title.count > 20 {
+            Text(title).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.amber)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if chartColour == nil, !p.isClear {
+            if p.isMetallic {
+                coats(p)
+            } else {
+                HStack(spacing: 6) {
+                    FieldCaption("RAL no.").frame(width: 54, alignment: .leading)
+                    RALField(number: job.references[p.rawValue]) { project.setReference($0, for: p) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func coats(_ p: Paint) -> some View {
+        let system = project.effectivePaint.coats[p.rawValue] ?? CoatSystem()
+        Text("Metallic: order each coat.").font(.system(size: 10)).foregroundStyle(Theme.dim)
+        ForEach([("Base", \CoatSystem.base), ("Colour", \CoatSystem.colour), ("Clear", \CoatSystem.clear)], id: \.0) { name, key in
+            HStack(spacing: 6) {
+                FieldCaption(name).frame(width: 46, alignment: .leading)
+                RALField(number: system[keyPath: key].ral) { n in
+                    var s = system; s[keyPath: key].ral = n; project.setCoats(s, for: p)
+                }
+                .frame(width: 58)
+                TextField("note", text: Binding(get: { system[keyPath: key].note },
+                                                set: { var s = system; s[keyPath: key].note = $0; project.setCoats(s, for: p) }))
+                    .textFieldStyle(.plain).font(.system(size: 11)).foregroundStyle(Theme.amber)
+                    .padding(.horizontal, 6).padding(.vertical, 3).gmWell()
+            }
+        }
     }
 
     private func swatch(_ c: RGB) -> some View {
@@ -193,6 +266,10 @@ struct HardwareControls: View {
                 }
             case .single:
                 EmptyView()
+            }
+            choice("Ring", style.ring?.title ?? "Off") {
+                Button("Off") { project.hardware[slot].ring = nil }
+                ForEach(PickupRing.allCases, id: \.self) { v in Button(v.title) { project.hardware[slot].ring = v } }
             }
         }
     }

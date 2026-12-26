@@ -76,6 +76,14 @@ final class ProjectController: ObservableObject {
         p.body = body
         p.appearance = appearance
         p.hardware = hardware
+        p.paint = paint
+        // The shop's numbers for the finishes in use are written with the project, so its order stays as it was even
+        // if the shop's number changes later.
+        for part in FinishPart.allCases where appearance.ral(part) == nil {
+            let name = appearance.paint(part).rawValue
+            if p.paint.references[name] == nil { p.paint.references[name] = shopPaint.references[name] }
+            if p.paint.coats[name] == nil { p.paint.coats[name] = shopPaint.coats[name] }
+        }
         return p
     }
 
@@ -88,6 +96,7 @@ final class ProjectController: ObservableObject {
         body = p.body
         appearance = p.appearance
         hardware = p.hardware
+        paint = p.paint
         toolpath.settings = p.cnc
         toolpath.clear()
         // An inlay mode with no artwork would show nothing: start from the bundled default, which can be replaced.
@@ -104,6 +113,7 @@ final class ProjectController: ObservableObject {
         p.body = body
         p.appearance = appearance
         p.hardware = hardware
+        p.paint = paint
         apply(p)
     }
 
@@ -132,6 +142,38 @@ final class ProjectController: ObservableObject {
     @Published var appearance = Appearance()
     /// Hardware on the finished guitar (saved with the project).
     @Published var hardware = Hardware()
+    /// RAL numbers and the paint order (saved with the project).
+    @Published var paint = PaintJob()
+    /// RAL numbers the shop has entered before: used wherever a project has none of its own.
+    @Published private(set) var shopPaint: PaintJob = {
+        AppIdentity.defaults.data(forKey: "shopPaint").flatMap { try? JSONDecoder().decode(PaintJob.self, from: $0) } ?? PaintJob()
+    }()
+    /// The project's paint job with the shop's numbers filling the gaps.
+    var effectivePaint: PaintJob { paint.filled(from: shopPaint) }
+
+    private func keepShopPaint(_ change: (inout PaintJob) -> Void) {
+        change(&shopPaint)
+        AppIdentity.defaults.set(try? JSONEncoder().encode(shopPaint), forKey: "shopPaint")
+    }
+
+    /// Sets (or clears) the RAL number for a named finish, in the project and for the shop.
+    func setReference(_ number: Int?, for p: Paint) {
+        paint.references[p.rawValue] = number
+        keepShopPaint { $0.references[p.rawValue] = number }
+    }
+
+    func setCoats(_ system: CoatSystem, for p: Paint) {
+        paint.coats[p.rawValue] = system
+        keepShopPaint { $0.coats[p.rawValue] = system }
+    }
+
+    /// Chooses a named finish, bringing the shop's numbers for it into the project.
+    func choosePaint(_ p: Paint, for part: FinishPart) {
+        if part == .body { appearance.bodyPaint = p; appearance.bodyRAL = nil }
+        else { appearance.neckPaint = p; appearance.neckRAL = nil }
+        if paint.references[p.rawValue] == nil { paint.references[p.rawValue] = shopPaint.references[p.rawValue] }
+        if paint.coats[p.rawValue] == nil { paint.coats[p.rawValue] = shopPaint.coats[p.rawValue] }
+    }
     /// Builds the neck mesh for the Neck tab.
     let neckStore = NeckStore()
     /// Builds the neck pocket job for the Neck Pocket tab.

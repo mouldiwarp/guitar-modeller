@@ -62,9 +62,11 @@ The body outline is made in the same frame as the board, with the board and neck
 
 The body with its pocket, the neck and the board assembled, with an explode slider and views from each end.
 
-**Woods and finishes:** timbers for body, top cap, neck and fretboard; natural, sunburst, translucent and solid finishes in gloss or satin; inlay and fret materials. The grain is drawn by the app, not photographed. Saved with the project.
+**Woods and finishes:** timbers for body, top cap, neck and fretboard; natural, sunburst, translucent and solid finishes in gloss, satin or matte; inlay and fret materials. New designs start as raw wood. The grain is drawn by the app, not photographed. Saved with the project.
 
-**Hardware:** humbuckers (open black or zebra, or covered), P90s and uncovered single coils in the body's routs; a tune-o-matic and tailpiece or a fixed bridge on the saddle line; tuners, strap pins and a bone nut. Drawn in typical sizes for looks only: not cut, exported or to any maker's drawings.
+**Ordering paint:** a searchable chart of all 216 RAL Classic colours (data from Wikipedia's "List of RAL colours", CC BY-SA 4.0), your own RAL numbers for the named finishes, base/colour/clear entries for metallics, and a printable A4 paint order sheet. Screen colours are approximate: match to the RAL number.
+
+**Hardware:** humbuckers (open black or zebra, or covered), P90s and uncovered single coils in the body's routs; a tune-o-matic and tailpiece or a fixed bridge on the saddle line; black, cream or metal pickup rings, tuners, strap pins and a bone nut. Drawn in typical sizes for looks only: not cut, exported or to any maker's drawings.
 
 ## Neck Designer
 ![Neck Designer](docs/img/neck.png)
