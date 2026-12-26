@@ -1,6 +1,6 @@
-# Neck Modeller
+# Guitar Modeller
 
-A native macOS app (SwiftUI + SceneKit) for making guitar necks and fretboards. The fretboard and the neck are separate parts that are designed to match: the neck takes the board's scale, frets, widths, thickness, nut style and truss-rod cutout from the Fretboard Designer, so they always fit together.
+A native macOS app (SwiftUI + SceneKit) for designing a whole electric guitar: fretboard, body, neck, finish and hardware. The fretboard and the neck are separate parts that are designed to match: the neck takes the board's scale, frets, widths, thickness, nut style and truss-rod cutout from the Fretboard Designer, so they always fit together.
 
 Four steps, in order: **1 Fretboard → 2 Body → 3 Neck → 4 Guitar**, with a step strip showing what is done. Ten tabs in one window:
 
@@ -17,9 +17,9 @@ Four steps, in order: **1 Fretboard → 2 Body → 3 Neck → 4 Guitar**, with a
 | **Fretboard Defaults** | | ⌘9 | Starting values for the board, CNC jobs and machine. |
 | **Neck Defaults** | | ⌘0 | Starting values for the neck, with the board's values shown locked. |
 
-Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer; 2.2 added the Body Designer and the assembled Guitar view; 2.3 added the bridge line, pickup routs, forearm and belly carves and the adjustable heel curve. Version 1.0 was released as **Fretboard Modeller** (tag `v1.0.0`); 2.0 opens its `.fretboard` projects and, on first launch, copies its saved defaults (the 1.x app and its files are left untouched).
+Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer; 2.2 added the Body Designer and the assembled Guitar view; 2.3 added the bridge line, pickup routs, forearm and belly carves and the adjustable heel curve. 2.4 added woods, finishes, hardware, RAL colours and the paint order; 3.0 renamed the app **Guitar Modeller**. Earlier versions were Neck Modeller (2.x) and Fretboard Modeller (1.x): their `.fretboard` projects still open, and on first launch their saved defaults and body library are copied across, leaving the old files untouched.
 
-A full illustrated walk-through is in [`docs/Neck-Modeller-User-Guide.pdf`](docs/Neck-Modeller-User-Guide.pdf).
+A full illustrated walk-through is in [`docs/Guitar-Modeller-User-Guide.pdf`](docs/Guitar-Modeller-User-Guide.pdf).
 
 ![Fretboard Designer](docs/img/designer.png)
 
@@ -99,7 +99,7 @@ A separate job, on the body rather than the board blank, that cuts the pocket th
 Starting values for every new project's neck. Values that come from the fretboard (scale, frets, widths, fretboard thickness, nut style, cutout) are listed with a lock and where they are set; they can't be edited on this page.
 
 ## Projects
-- **File › New Project (⌘N), Open… (⌘O), Save (⌘S), Save As… (⇧⌘S).** A project is a `.fretboard` file (JSON) holding the board dimensions, the neck, the CNC settings, the markers, both marker jobs' settings, the trace options and the inlay image itself, so it opens on another Mac without the original image.
+- **File › New Project (⌘N), Open… (⌘O), Save (⌘S), Save As… (⇧⌘S).** A project is a `.guitar` file (JSON; `.fretboard` files from earlier versions open too) holding the board dimensions, the neck, the CNC settings, the markers, both marker jobs' settings, the trace options and the inlay image itself, so it opens on another Mac without the original image.
 - The project name is shown in the header and window title; an amber dot and “Edited” mean there are unsaved changes. New, Open and Quit ask before discarding them.
 - Generated toolpaths aren't saved; press GENERATE again after opening. Files from older versions open with defaults for anything they lack; files from a newer version are refused.
 
@@ -138,8 +138,8 @@ Each G-code tab (Toolpath, Markers dots and inlay, Fret Template) has a **SEND**
 
 ## Build and run
 ```sh
-swift run FretboardApp          # run from the command line
-./make_app.sh                   # build "Neck Modeller.app" into ~/Applications (Spotlight-launchable)
+swift run GuitarApp          # run from the command line
+./make_app.sh                   # build "Guitar Modeller.app" into ~/Applications (Spotlight-launchable)
 ```
 Requires macOS 13+ and a Swift 5.9+ toolchain (Command Line Tools are enough).
 
@@ -149,12 +149,12 @@ Requires macOS 13+ and a Swift 5.9+ toolchain (Command Line Tools are enough).
 
 ```sh
 xcrun notarytool store-credentials "gm-notary" --apple-id YOU@EXAMPLE.COM --team-id TEAMID --password APP-SPECIFIC-PASSWORD   # once
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.neckmodeller ./scripts/release.sh 2.3.0
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.guitarmodeller ./scripts/release.sh 3.0.0
 ```
 
 Instead of a keychain profile, notarization can use an App Store Connect API key: set `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`.
 
-`scripts/release.sh` runs the tests, builds a universal (Apple Silicon + Intel) app signed with the hardened runtime, submits it to Apple's notary service, staples the ticket, checks it with Gatekeeper and writes `release/Neck-Modeller-<version>.zip` with a SHA-256 file. `./scripts/make-guide.sh` regenerates the PDF guide from `docs/guide.html` using headless Chrome.
+`scripts/release.sh` runs the tests, builds a universal (Apple Silicon + Intel) app signed with the hardened runtime, submits it to Apple's notary service, staples the ticket, checks it with Gatekeeper and writes `release/Guitar-Modeller-<version>.zip` with a SHA-256 file. `./scripts/make-guide.sh` regenerates the PDF guide from `docs/guide.html` using headless Chrome.
 
 ## Tests
 ```sh
@@ -168,9 +168,9 @@ DYLD_LIBRARY_PATH=$U swift test -Xswiftc -F$F -Xlinker -F$F -Xlinker -rpath -Xli
 ```
 
 ## Layout
-- `Sources/FretboardKit` – geometry, mesh, STL, measurements, toolpath and G-code generation, fret template, and the neck model in `Neck/` (no UI)
-- `Sources/FretboardApp` – SwiftUI app, SceneKit viewers, the ten tabs in the single window (`AppShell.swift` lists them)
-- `Tests/FretboardKitTests` – geometry, mesh, toolpath, template and neck tests
+- `Sources/GuitarKit` – geometry, mesh, STL, measurements, toolpath and G-code generation, fret template, and the neck model in `Neck/` (no UI)
+- `Sources/GuitarApp` – SwiftUI app, SceneKit viewers, the ten tabs in the single window (`AppShell.swift` lists them)
+- `Tests/GuitarKitTests` – geometry, mesh, toolpath, template and neck tests
 - `docs/` – user guide (PDF + HTML source) and screenshots
 - `tools/make_icon.swift` – renders the app icon (`Resources/AppIcon.icns`)
 

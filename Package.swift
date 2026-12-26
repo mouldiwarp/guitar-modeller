@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "FretboardModeller",
+    name: "GuitarModeller",
     platforms: [.macOS(.v13)],
     products: [
-        .executable(name: "FretboardApp", targets: ["FretboardApp"])
+        .executable(name: "GuitarApp", targets: ["GuitarApp"])
     ],
     targets: [
-        .target(name: "FretboardKit"),
-        .executableTarget(name: "FretboardApp", dependencies: ["FretboardKit"]),
-        .testTarget(name: "FretboardKitTests", dependencies: ["FretboardKit"])
+        .target(name: "GuitarKit"),
+        .executableTarget(name: "GuitarApp", dependencies: ["GuitarKit"]),
+        .testTarget(name: "GuitarKitTests", dependencies: ["GuitarKit"])
     ]
 )

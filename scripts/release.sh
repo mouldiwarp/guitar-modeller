@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds, signs, notarizes and packages Neck Modeller for distribution (a Developer ID release).
+# Builds, signs, notarizes and packages Guitar Modeller for distribution (a Developer ID release).
 #
 # One-time setup, once you have your Apple Developer account:
 #   1. Install your "Developer ID Application" certificate in the login keychain (Xcode > Settings > Accounts >
@@ -11,9 +11,9 @@
 #   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/release.sh 2.0.0
 #
 # Instead of the keychain profile, an App Store Connect API key: NOTARY_KEY_PATH, NOTARY_KEY_ID, NOTARY_ISSUER_ID.
-# Optional environment: NOTARY_PROFILE (default gm-notary), BUNDLE_ID (default local.neck.modeller; set the
+# Optional environment: NOTARY_PROFILE (default gm-notary), BUNDLE_ID (default local.guitar.modeller; set the
 # reverse-DNS id you want to ship under), OUT (default ./release).
-# Output: release/Neck-Modeller-<version>.zip, a notarized, stapled app ready to publish.
+# Output: release/Guitar-Modeller-<version>.zip, a notarized, stapled app ready to publish.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -21,8 +21,8 @@ VERSION="${1:?usage: SIGN_IDENTITY=... scripts/release.sh <version>}"
 : "${SIGN_IDENTITY:?set SIGN_IDENTITY to your Developer ID Application certificate name}"
 PROFILE="${NOTARY_PROFILE:-gm-notary}"
 OUT="${OUT:-release}"
-APP="$OUT/Neck Modeller.app"
-ZIP="$OUT/Neck-Modeller-$VERSION.zip"
+APP="$OUT/Guitar Modeller.app"
+ZIP="$OUT/Guitar-Modeller-$VERSION.zip"
 
 rm -rf "$OUT"; mkdir -p "$OUT"
 

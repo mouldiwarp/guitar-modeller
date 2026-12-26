@@ -1,4 +1,4 @@
-<!doctype html><html><head><meta charset="utf-8"><title>Neck Modeller – User Guide</title>
+<!doctype html><html><head><meta charset="utf-8"><title>Guitar Modeller – User Guide</title>
 <style>
 @page{size:A4;margin:16mm 15mm}
 body{font-family:-apple-system,Helvetica,Arial,sans-serif;color:#1d1d1f;font-size:10.5pt;line-height:1.45}
@@ -10,10 +10,10 @@ code{font-family:Menlo,monospace;font-size:9pt;background:#f2f2f2;padding:0 1mm}
 .note{background:#fbf5e4;border-left:3px solid #c5a059;padding:2mm 3mm;margin:3mm 0;break-inside:avoid}
 .pb{break-before:page}.sub{color:#666;font-size:11pt}
 </style></head><body>
-<h1>Neck Modeller</h1><div class="sub">User guide – design a fretboard, a body and a matching neck, see the whole guitar together, machine the board and the neck pocket, and cut the fret slots. Version 2.3 (formerly Fretboard Modeller 1.0).</div>
+<h1>Guitar Modeller</h1><div class="sub">User guide – design a fretboard, a body and a matching neck, see the whole guitar together, machine the board and the neck pocket, and cut the fret slots. Version 3.0 (formerly Neck Modeller).</div>
 
 <h2>1. Overview</h2>
-<p>Neck Modeller works in four steps, in order: <b>1 Fretboard</b>, <b>2 Body</b>, <b>3 Neck</b>, <b>4 Guitar</b>. Each step builds on the ones before it: the body is scaled from the board, the neck is built to fit both, and the Guitar step puts them together. The Neck Pocket and Fret Template are <b>optional</b> CNC jobs, for builds that use them; leave them out for a more hand-made build. The two Defaults tabs hold the starting values for new projects.</p>
+<p>Guitar Modeller works in four steps, in order: <b>1 Fretboard</b>, <b>2 Body</b>, <b>3 Neck</b>, <b>4 Guitar</b>. Each step builds on the ones before it: the body is scaled from the board, the neck is built to fit both, and the Guitar step puts them together. The Neck Pocket and Fret Template are <b>optional</b> CNC jobs, for builds that use them; leave them out for a more hand-made build. The two Defaults tabs hold the starting values for new projects.</p>
 <table><tr><th>Tool</th><th>Opened from</th><th>Produces</th></tr>
 <tr><td><b>Fretboard Designer</b></td><td>Step 1 (⌘1)</td><td>3D fretboard, measurements, binary <code>.stl</code> (mm)</td></tr>
 <tr><td><b>Markers</b></td><td>Step 1 (⌘5)</td><td>Fret dots and a traced 12th-fret inlay in the model, plus their own G-code files</td></tr>
@@ -25,8 +25,8 @@ code{font-family:Menlo,monospace;font-size:9pt;background:#f2f2f2;padding:0 1mm}
 <tr><td><b>Fret Template</b></td><td>Optional (⌘8)</td><td>Marker-hole G-code for the chop-saw fret slot jig</td></tr>
 <tr><td><b>Fretboard Defaults</b></td><td>Defaults (⌘9)</td><td>Starting values for the board, CNC jobs and machine</td></tr>
 <tr><td><b>Neck Defaults</b></td><td>Defaults (⌘0)</td><td>Starting values for the neck; values taken from the board shown locked</td></tr></table>
-<p>Launch it from Spotlight (⌘ Space, “Neck Modeller”) after running <code>./make_app.sh</code>. The tabs run along the top of the one window, grouped by step. Under them the <b>step strip</b> shows each step as done, to do or with a problem; click a step to go to it, or use <b>BACK</b> and <b>NEXT</b> (⌘[ and ⌘]). Toolpath is unavailable while the Fretboard Designer inputs are invalid. On first launch it copies the saved defaults of Fretboard Modeller 1.x, if present, and opens its <code>.fretboard</code> projects; the 1.x app and its files are not changed.</p>
-<p><b>Projects:</b> File › New Project (⌘N), Open… (⌘O), Save (⌘S) and Save As… (⇧⌘S) work with <code>.fretboard</code> files, which hold the board dimensions, the body outline, the neck, CNC settings, markers, marker job settings and the inlay image itself. The project name is shown in the header; an amber dot (and “Edited” in the window title) means unsaved changes, and New, Open and Quit ask before discarding them. Generated toolpaths are not saved; press GENERATE again after opening.</p>
+<p>Launch it from Spotlight (⌘ Space, “Guitar Modeller”) after running <code>./make_app.sh</code>. The tabs run along the top of the one window, grouped by step. Under them the <b>step strip</b> shows each step as done, to do or with a problem; click a step to go to it, or use <b>BACK</b> and <b>NEXT</b> (⌘[ and ⌘]). Toolpath is unavailable while the Fretboard Designer inputs are invalid. On first launch it copies the saved defaults of Fretboard Modeller 1.x, if present, and opens its <code>.fretboard</code> projects; the 1.x app and its files are not changed.</p>
+<p><b>Projects:</b> File › New Project (⌘N), Open… (⌘O), Save (⌘S) and Save As… (⇧⌘S) work with <code>.guitar</code> files (<code>.fretboard</code> files from earlier versions open too), which hold the board dimensions, the body outline, the neck, CNC settings, markers, marker job settings and the inlay image itself. The project name is shown in the header; an amber dot (and “Edited” in the window title) means unsaved changes, and New, Open and Quit ask before discarding them. Generated toolpaths are not saved; press GENERATE again after opening.</p>
 
 <h2>2. Fretboard Designer</h2>
 <img src="img/designer.png">
@@ -192,7 +192,7 @@ code{font-family:Menlo,monospace;font-size:9pt;background:#f2f2f2;padding:0 1mm}
 
 <h2>8. Building and testing</h2>
 <table><tr><td><code>./make_app.sh</code></td><td>Builds the release app and installs it to ~/Applications (Spotlight-launchable).</td></tr>
-<tr><td><code>swift run FretboardApp</code></td><td>Runs from the command line.</td></tr>
+<tr><td><code>swift run GuitarApp</code></td><td>Runs from the command line.</td></tr>
 <tr><td><code>swift test</code></td><td>Runs the test suite (see the README for the Command-Line-Tools-only flags).</td></tr></table>
 <h2>9. Troubleshooting</h2>
 <table><tr><th>Symptom</th><th>Fix</th></tr>
