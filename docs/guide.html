@@ -95,9 +95,13 @@ code{font-family:Menlo,monospace;font-size:9pt;background:#f2f2f2;padding:0 1mm}
 <p>The <b>Body Designer</b> makes the outline of the guitar body, in the same frame as the board: X0 at the heel end of the board, the centre line along Y0, bass at the top. The body is drawn with the board and neck over it (<b>NECK</b>), so you can see where the neck pocket and heel meet the body's edge.</p>
 <h3>Tracing a photo</h3>
 <p>Photograph the body from straight above with the neck or fretboard on it, then press <b>IMPORT PHOTO…</b>. The photo is scaled from the board's width at the last fret, taken from the Fretboard Designer. Photos are kept for this session only and are never saved in the project.</p>
-<ul><li><b>Level it:</b> LEVEL FROM A STRING, then click a string at the bridge end and again toward the neck; the photo turns so the strings run straight across with the neck to the right. The rotate buttons (and [ and ] over the photo, with Shift for 1°) fine-tune it; GRID helps.</li>
-<li><b>Reference:</b> click the bass and treble edges of the board at the last fret, the centre line (not needed once levelled from a string), and then inside the body to select it. <b>BACKGROUND</b> finds the edges from the background instead, for a body that is hard to pick out.</li>
-<li><b>TRACE</b> turns the selection into an outline of editable points. <b>RESTART TRACE</b> clears the reference points and levelling to start the photo again.</li></ul>
+<p><b>Remove background</b> (on unless you turn it off; macOS 14 or later) cuts the guitar out of the photo and puts it on flat green, on your Mac. Turn it off if it picks the wrong thing. PDF plans are left as they are.</p>
+<p>While you place points, the pointer over the photo is a red-dot sight. The steps run in order:</p>
+<ul><li><b>1 · Level string:</b> click a string at the bridge end and again toward the neck; the photo turns so the strings run straight across with the neck to the right. The rotate buttons (and [ and ] over the photo, with Shift for 1°) fine-tune it; GRID helps. Press Esc to pass over this step.</li>
+<li><b>2 · Bass edge</b> and <b>3 · Treble edge</b> of the board at the last fret.</li>
+<li><b>4 · Centre line:</b> a point well away from those, such as the middle of the bridge.</li>
+<li><b>5 · Body:</b> click the guitar to select it. With the background removed, <b>CUTOUT</b> traces the cut-out itself; <b>BODY</b> and <b>BACKGROUND</b> select by colour instead.</li>
+<li><b>TRACE</b> turns the selection into an outline of editable points. <b>RESTART TRACE</b> starts again from step 1.</li></ul>
 <h3>Editing the outline</h3>
 <p>Drag points to move them; double-click the curve to add one; ⌥-click or Delete removes one. Shift-drag a box round points (or turn on <b>SELECT BOX</b>) to pick several, ⌘A to pick all, and drag any picked point to move them together. ⌘Z undoes. <b>START FROM A PLAIN OUTLINE</b> gives a simple shape to work from without a photo.</p>
 <p>The <b>Shape</b> section has the name, “inspired by”, the <b>thickness</b>, the size, and the body's edge across the neck pocket. If the edge is uneven across the pocket the app says so: tidy the points at the neck end, or delete them, for a straight edge. <b>Pocket length</b> here is the same setting as on the Neck Pocket tab; AUTO sets it from the body's edge.</p>

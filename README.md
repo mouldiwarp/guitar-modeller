@@ -44,6 +44,9 @@ A full illustrated walk-through is in [`docs/Neck-Modeller-User-Guide.pdf`](docs
 - **Keeping G-code current:** changing the markers, the image or a job setting after generating marks the G-code out of date and shows an **UPDATE G-CODE** prompt. Exporting out-of-date G-code asks first (Update / Export Old G-code / Cancel).
 - Air-cut first with Z raised, then try scrap hardwood.
 
+## Body Designer photos
+Importing a photo removes its background (an option, on by default; macOS 14 or later), using Apple's on-device subject detection. Tracing then runs in five steps: level from a string, bass edge, treble edge, centre line, body, with a red-dot sight as the pointer. Photos are never saved.
+
 ## Neck Designer
 ![Neck Designer](docs/img/neck.png)
 

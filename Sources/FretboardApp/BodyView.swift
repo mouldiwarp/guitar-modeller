@@ -19,6 +19,11 @@ struct BodyPhoto {
     let width: Int
     let height: Int
     let name: String
+    /// Degrees clockwise this picture is turned from the one imported.
+    var degrees = 0.0
+    /// With the background removed: how much of each pixel is the guitar, and the picture see-through elsewhere.
+    var subject: [UInt8]? = nil
+    var clear: CGImage? = nil
 
     /// Longest side kept, in pixels: plenty for a body outline and keeps the flood fill quick.
     static let maxSide = 2400
@@ -111,6 +116,45 @@ struct BodyPhoto {
         return ctx.makeImage()
     }
 
+    /// The picture to work on: `source` turned by `degrees`, with `matte` (the guitar in white, unturned) if the
+    /// background has been removed.
+    static func make(_ source: CGImage, matte: CGImage?, degrees: Double, name: String) -> BodyPhoto? {
+        guard var ph = rotated(source, degrees: degrees, name: name) else { return nil }
+        ph.degrees = degrees
+        guard let matte, let m = rotated(matte, degrees: degrees, name: name), m.width == ph.width, m.height == ph.height else { return ph }
+        let alpha = (0..<(ph.width * ph.height)).map { m.rgba[$0 * 4] }
+        var px = ph.rgba
+        for i in alpha.indices {
+            let a = Int(alpha[i])
+            for c in 0..<3 { px[i * 4 + c] = UInt8(Int(px[i * 4 + c]) * a / 255) }   // premultiplied
+            px[i * 4 + 3] = alpha[i]
+        }
+        ph.subject = alpha
+        ph.clear = image(px, ph.width, ph.height)
+        return ph
+    }
+
+    /// The background taken out of `img`: the picture over flat green, and the guitar's matte. nil when no subject
+    /// is found. Both stay in memory only.
+    @available(macOS 14.0, *)
+    static func removeBackground(_ img: CGImage) throws -> (keyed: CGImage, matte: CGImage)? {
+        guard let ph = raster(img, name: ""),
+              let alpha = try SubjectCutout.alpha(of: ph.cg, rgba: ph.rgba) else { return nil }
+        var grey = [UInt8](repeating: 255, count: alpha.count * 4)
+        for i in alpha.indices { grey[i * 4] = alpha[i]; grey[i * 4 + 1] = alpha[i]; grey[i * 4 + 2] = alpha[i] }
+        guard let keyed = image(SubjectCutout.composite(rgba: ph.rgba, alpha: alpha), ph.width, ph.height),
+              let matte = image(grey, ph.width, ph.height) else { return nil }
+        return (keyed, matte)
+    }
+
+    private static func image(_ px: [UInt8], _ w: Int, _ h: Int) -> CGImage? {
+        guard let provider = CGDataProvider(data: Data(px) as CFData) else { return nil }
+        return CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4,
+                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                       bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }
+
     /// The mask drawn as a translucent gold layer.
     static func tint(_ m: [Bool], _ w: Int, _ h: Int) -> CGImage? {
         guard m.count == w * h else { return nil }
@@ -149,11 +193,11 @@ struct CanvasXf {
 final class BodyEditor: ObservableObject {
     /// The photo, the outline to edit, or the body in 3D (`model`).
     enum Mode: String { case photo, outline, model }
-    enum Step: Int, CaseIterable { case bass, treble, centre, seed }
+    enum Step: Int, CaseIterable { case level, bass, treble, centre, seed }
 
     @Published var mode: Mode = .outline
     @Published var photo: BodyPhoto?
-    @Published var step: Step = .bass
+    @Published var step: Step = .level
     @Published var bass: BP?
     @Published var treble: BP?
     @Published var centre: BP?
@@ -186,8 +230,24 @@ final class BodyEditor: ObservableObject {
     @Published var box: CGRect?
     /// While on, dragging on empty canvas draws a selection box instead of panning (as Shift-drag does).
     @Published var boxMode = false
-    /// The photo as imported, before turning; `photo` is this turned by `rotation`.
-    private var source: CGImage?
+    /// The photo as imported, before turning, and the same with its background removed (with the guitar's matte).
+    private var original: CGImage?
+    private var cut: (keyed: CGImage, matte: CGImage)?
+    private var isPlan = false
+    private var loadTask: Task<Void, Never>?
+    /// Take the background out of imported photos (on unless turned off; needs macOS 14).
+    @Published var removeBackground = UserDefaults.standard.object(forKey: "BodyRemoveBackground") as? Bool ?? true {
+        didSet {
+            guard removeBackground != oldValue else { return }
+            UserDefaults.standard.set(removeBackground, forKey: "BodyRemoveBackground")
+            applyBackground()
+        }
+    }
+    static var canRemoveBackground: Bool { if #available(macOS 14.0, *) { true } else { false } }
+    /// With the background removed, trace the cut-out itself rather than a colour selection.
+    @Published var traceCutout = true { didSet { if traceCutout != oldValue { recomputeMask() } } }
+    var hasCutout: Bool { photo?.subject != nil }
+    var usingCutout: Bool { hasCutout && traceCutout }
     /// Degrees clockwise the photo is turned.
     @Published private(set) var rotation = 0.0
     /// Picking two points along a string (bridge end, then toward the head) to level the photo.
@@ -246,18 +306,46 @@ final class BodyEditor: ObservableObject {
 
     /// Loads a photo without the Open panel (also used by the `--body-photo <path>` launch option).
     func loadPhoto(_ url: URL) {
+        loadTask?.cancel()
         busy = true
-        Task {
+        loadTask = Task {
             let ph = await Task.detached(priority: .userInitiated) { BodyPhoto.load(url) }.value
+            guard !Task.isCancelled else { return }
             busy = false
             guard let ph else { message = "Couldn't read \(url.lastPathComponent) as a picture."; return }
+            maskTask?.cancel()
+            rotateTask?.cancel()
             photo = ph
-            source = ph.cg; rotation = 0; levelling = false; levelPoints = []; levelled = false
+            original = ph.cg; cut = nil; isPlan = url.pathExtension.lowercased() == "pdf"   // plans are left as drawn
+            rotation = 0; levelling = true; levelPoints = []; levelled = false
             bass = nil; treble = nil; centre = nil; seed = nil; mask = nil; maskImage = nil; bodyCentre = nil
-            step = .bass; message = nil; tracedID = nil
+            step = .level; message = nil; tracedID = nil; traceCutout = true
             views[.photo] = .init()
             mode = .photo
+            applyBackground()
         }
+    }
+
+    /// Removes or restores the photo's background to match the option. Reference clicks stay where they are.
+    func applyBackground() {
+        loadTask?.cancel()
+        guard let original, photo != nil else { return }
+        guard removeBackground, !isPlan, cut == nil, #available(macOS 14.0, *) else { render(); return }
+        busy = true
+        loadTask = Task {
+            let result = await Task.detached(priority: .userInitiated) { try? BodyPhoto.removeBackground(original) }.value
+            guard !Task.isCancelled else { return }
+            busy = false
+            guard let result else { message = "No guitar could be picked out from the background: the photo is as imported."; return }
+            cut = result
+            render()
+        }
+    }
+
+    /// The picture that `photo` is turned from.
+    private var source: (image: CGImage, matte: CGImage?)? {
+        if removeBackground, let cut { return (cut.keyed, cut.matte) }
+        return original.map { ($0, nil) }
     }
 
     /// Start the photo work again: back to the photo as imported, no level, reference clicks or trace. The shape stays.
@@ -265,12 +353,11 @@ final class BodyEditor: ObservableObject {
         maskTask?.cancel()
         rotateTask?.cancel()
         busy = false
-        if let src = source, let ph = photo, rotation != 0, let flat = BodyPhoto.rotated(src, degrees: 0, name: ph.name) { photo = flat }
-        rotation = 0; levelling = false; levelPoints = []; levelled = false
         bass = nil; treble = nil; centre = nil; seed = nil; mask = nil; maskImage = nil; bodyCentre = nil
-        step = .bass; message = nil; tracedID = nil
+        rotation = 0; levelling = photo != nil; levelPoints = []; levelled = false
+        step = .level; message = nil; tracedID = nil; traceCutout = true
         views[.photo] = .init()
-        if photo != nil { mode = .photo }
+        if photo != nil { mode = .photo; render() }
     }
 
     /// The shape a full reset took away, until it's brought back or another shape is made.
@@ -293,26 +380,40 @@ final class BodyEditor: ObservableObject {
     }
 
     func clearPhoto() {
+        loadTask?.cancel()
+        busy = false
         maskTask?.cancel()
         rotateTask?.cancel()
         photo = nil; bass = nil; treble = nil; centre = nil; seed = nil; mask = nil; maskImage = nil; bodyCentre = nil
-        source = nil; rotation = 0; levelling = false; levelPoints = []; levelled = false
-        step = .bass; tracedID = nil
+        original = nil; cut = nil; rotation = 0; levelling = false; levelPoints = []; levelled = false
+        step = .level; tracedID = nil
         if mode == .photo { mode = .outline }
+    }
+
+    /// The first step still to do. Levelling can be passed over (a photo may already be square).
+    private var nextStep: Step { Step.allCases.first { $0 != .level && !value(of: $0) } ?? .seed }
+
+    /// Goes to a step; the first one is levelling from a string.
+    func choose(_ s: Step) {
+        if s == .level { startLevelling(); return }
+        cancelLevelling()
+        step = s
+        mode = .photo
     }
 
     /// The prompt for the current step, or what to do once every point is in.
     var promptText: String {
-        Step.allCases.allSatisfy(value(of:))
+        Step.allCases.allSatisfy { $0 == .level || value(of: $0) }
             ? "Reference set: press TRACE, or pick a step to place it again."
             : BodyPanel.prompt(step)
     }
 
     func value(of s: Step) -> Bool {
         switch s {
+        case .level: levelled
         case .bass: bass != nil
         case .treble: treble != nil
-        case .centre: centre != nil || levelled
+        case .centre: centre != nil
         case .seed: seed != nil
         }
     }
@@ -326,6 +427,7 @@ final class BodyEditor: ObservableObject {
             return
         }
         switch step {
+        case .level: return
         case .bass: bass = p
         case .treble: treble = p
         case .centre: centre = p
@@ -335,12 +437,14 @@ final class BodyEditor: ObservableObject {
             return
         }
         // On to the next point still missing.
-        if let next = Step.allCases.first(where: { !value(of: $0) }) { step = next } else { step = .seed }
+        step = nextStep
     }
 
     func recomputeMask() {
         maskTask?.cancel()
-        guard let ph = photo, let s = seed else { mask = nil; maskImage = nil; bodyCentre = nil; return }
+        let subject = usingCutout ? photo?.subject : nil
+        guard let ph = photo, seed != nil else { mask = nil; maskImage = nil; bodyCentre = nil; busy = false; return }
+        let s = seed!
         let tol = tolerance, fromBackground = edgeSource == .background
         busy = true
         maskTask = Task {
@@ -348,9 +452,9 @@ final class BodyEditor: ObservableObject {
             guard !Task.isCancelled else { return }
             let rgba = ph.rgba, w = ph.width, h = ph.height
             let (m, img, c) = await Task.detached(priority: .userInitiated) { () -> ([Bool], CGImage?, BP?) in
-                let m = fromBackground
+                let m: [Bool] = subject.map { a in a.map { $0 > 127 } } ?? (fromBackground
                     ? BodyTrace.backgroundMask(rgba: rgba, width: w, height: h, seed: s, tolerance: tol)
-                    : BodyTrace.floodMask(rgba: rgba, width: w, height: h, seed: s, tolerance: tol)
+                    : BodyTrace.floodMask(rgba: rgba, width: w, height: h, seed: s, tolerance: tol))
                 return (m, BodyPhoto.tint(m, w, h), BodyTrace.bodyCentre(mask: m, width: w, height: h))
             }.value
             guard !Task.isCancelled else { return }
@@ -389,10 +493,13 @@ final class BodyEditor: ObservableObject {
     // MARK: Rotation
 
     func startLevelling() {
-        levelling = true; levelPoints = []; mode = .photo
+        levelling = true; levelPoints = []; step = .level; mode = .photo
     }
 
-    func cancelLevelling() { levelling = false; levelPoints = [] }
+    func cancelLevelling() {
+        levelling = false; levelPoints = []
+        if step == .level { step = nextStep }
+    }
 
     /// Turn the photo so the line from `a` (bridge end of a string) to `b` (toward the head) runs left to right.
     func level(from a: BP, to b: BP) {
@@ -402,7 +509,7 @@ final class BodyEditor: ObservableObject {
         setRotation(rotation - atan2(d.y, d.x) * 180 / .pi)
         levelled = true
         centre = nil   // the levelled string gives the centre line
-        if step == .centre { step = Step.allCases.first(where: { !value(of: $0) }) ?? .seed }
+        step = nextStep
     }
 
     func rotate(by deg: Double) { setRotation(rotation + deg) }
@@ -412,33 +519,42 @@ final class BodyEditor: ObservableObject {
         var r = deg.truncatingRemainder(dividingBy: 360)
         if r > 180 { r -= 360 } else if r <= -180 { r += 360 }
         r = (r * 100).rounded() / 100
-        guard let src = source, let ph = photo, r != rotation else { return }
-        let old = rotation
+        guard photo != nil, r != rotation else { return }
         rotation = r
+        render()
+    }
+
+    /// Makes `photo` again from the source at `rotation`. Reference clicks turn with it.
+    private func render() {
+        guard let src = source, let ph = photo else { return }
         rotateTask?.cancel()
+        maskTask?.cancel()
         busy = true
-        let name = ph.name
+        let name = ph.name, r = rotation
         rotateTask = Task {
             try? await Task.sleep(nanoseconds: 60_000_000)   // let a slider or repeated clicks settle
             guard !Task.isCancelled else { return }
-            let turned = await Task.detached(priority: .userInitiated) { BodyPhoto.rotated(src, degrees: r, name: name) }.value
+            let turned = await Task.detached(priority: .userInitiated) { BodyPhoto.make(src.image, matte: src.matte, degrees: r, name: name) }.value
             guard !Task.isCancelled, let turned, let cur = photo else { busy = false; return }
             // Map clicks from the picture on screen back to the source, then into the newly turned one.
-            let sw = src.width, sh = src.height
+            let sw = src.image.width, sh = src.image.height, old = cur.degrees
             func move(_ p: BP) -> BP {
                 let a = -old * .pi / 180, c = cos(a), s = sin(a)
                 let d = p - BP(Double(cur.width) / 2, Double(cur.height) / 2)
                 let srcP = BP(c * d.x - s * d.y, s * d.x + c * d.y) + BP(Double(sw) / 2, Double(sh) / 2)
                 return BodyPhoto.rotatePoint(srcP, w: sw, h: sh, degrees: r)
             }
-            bass = bass.map(move); treble = treble.map(move); centre = centre.map(move)
-            if let s = seed {
-                let q = move(BP(Double(s.x), Double(s.y)))
-                seed = SIMD2(min(turned.width - 1, max(0, Int(q.x))), min(turned.height - 1, max(0, Int(q.y))))
+            if old != r {
+                bass = bass.map(move); treble = treble.map(move); centre = centre.map(move)
+                levelPoints = levelPoints.map(move)
+                if let s = seed {
+                    let q = move(BP(Double(s.x), Double(s.y)))
+                    seed = SIMD2(min(turned.width - 1, max(0, Int(q.x))), min(turned.height - 1, max(0, Int(q.y))))
+                }
             }
             photo = turned
             mask = nil; maskImage = nil; bodyCentre = nil; busy = false
-            if seed != nil { recomputeMask() }
+            recomputeMask()
         }
     }
 
@@ -567,6 +683,29 @@ final class BodyEditor: ObservableObject {
             return false
         }
     }
+}
+
+extension NSCursor {
+    /// A red-dot gun sight: a fine ring and four ticks round a small dot that marks the exact point clicked.
+    static let redDot: NSCursor = {
+        let side: CGFloat = 33, c = side / 2
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
+            let sight = NSBezierPath()
+            sight.appendOval(in: NSRect(x: c - 10, y: c - 10, width: 20, height: 20))
+            for (dx, dy) in [(1.0, 0.0), (-1, 0), (0, 1), (0, -1)] {
+                sight.move(to: NSPoint(x: c + dx * 6, y: c + dy * 6))
+                sight.line(to: NSPoint(x: c + dx * 15, y: c + dy * 15))
+            }
+            // A dark edge under the red keeps it visible on red wood as well as on green.
+            NSColor.black.withAlphaComponent(0.75).setStroke(); sight.lineWidth = 3; sight.stroke()
+            NSColor(srgbRed: 1, green: 0.16, blue: 0.12, alpha: 1).setStroke(); sight.lineWidth = 1.2; sight.stroke()
+            NSColor.white.setFill(); NSBezierPath(ovalIn: NSRect(x: c - 2.5, y: c - 2.5, width: 5, height: 5)).fill()
+            NSColor(srgbRed: 1, green: 0.1, blue: 0.08, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: c - 1.6, y: c - 1.6, width: 3.2, height: 3.2)).fill()
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: c, y: c))
+    }()
 }
 
 // MARK: - Tab
@@ -773,6 +912,11 @@ struct BodyPanel: View {
                     LatchButton(title: "CLEAR", on: false, tint: Theme.danger, height: 24) { editor.clearPhoto() }.frame(width: 64)
                 }
             }
+            LampCheck(text: "Remove background",
+                      on: $editor.removeBackground,
+                      detail: BodyEditor.canRemoveBackground ? "Cuts the guitar out on flat green, on this Mac." : "Needs macOS 14 or later.")
+                .disabled(!BodyEditor.canRemoveBackground)
+                .help("Takes the background and its shadows out of imported photos. Turn it off if it picks the wrong thing. PDF plans are left as they are.")
             HStack(spacing: 6) {
                 if editor.photo != nil {
                     LatchButton(title: "RESTART TRACE", on: false, tint: Theme.gold, height: 22) { editor.restartTrace() }
@@ -800,7 +944,7 @@ struct BodyPanel: View {
     private var alignSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Align")
-            Text("Level the photo first: click a string at the bridge end, then further along it toward the neck. The photo turns so the strings run straight across with the neck to the right.")
+            Text("Step 1: click a string at the bridge end, then further along it toward the neck. The photo turns so the strings run straight across with the neck to the right.")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 LatchButton(title: editor.levelling ? "CANCEL" : "LEVEL FROM A STRING", on: editor.levelling, tint: Theme.gold, height: 24) {
@@ -833,18 +977,20 @@ struct BodyPanel: View {
 
     private func stepTitle(_ s: BodyEditor.Step) -> String {
         switch s {
-        case .bass: "1 · BASS EDGE"
-        case .treble: "2 · TREBLE EDGE"
-        case .centre: "3 · CENTRE LINE"
-        case .seed: "4 · BODY"
+        case .level: "1 · LEVEL STRING"
+        case .bass: "2 · BASS EDGE"
+        case .treble: "3 · TREBLE EDGE"
+        case .centre: "4 · CENTRE LINE"
+        case .seed: "5 · BODY"
         }
     }
 
     static func prompt(_ s: BodyEditor.Step) -> String {
         switch s {
+        case .level: "Click a string at the bridge end, then the same string toward the neck."
         case .bass: "Click the bass edge of the board at the last fret."
         case .treble: "Click the treble edge of the board at the last fret."
-        case .centre: "Click a point on the centre line well away from the board edges, such as the bridge's middle (not needed once the photo is levelled from a string)."
+        case .centre: "Click a point on the centre line well away from the board edges, such as the bridge's middle."
         case .seed: "Click inside the body (on its paint or wood) to select it. With edges from the background, a click on the background works too."
         }
     }
@@ -854,7 +1000,7 @@ struct BodyPanel: View {
             SectionLabel("Reference")
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
                 ForEach(BodyEditor.Step.allCases, id: \.self) { s in
-                    Button { editor.step = s; editor.mode = .photo } label: {
+                    Button { editor.choose(s) } label: {
                         HStack(spacing: 6) {
                             LedDot(on: editor.value(of: s), color: Theme.ok, size: 6)
                             Text(stepTitle(s)).font(Theme.caption(10)).tracking(0.8).lineLimit(1)
@@ -903,12 +1049,16 @@ struct BodyPanel: View {
             HStack(spacing: 6) {
                 FieldCaption("Edges from")
                 Spacer()
-                LatchButton(title: "BODY", on: editor.edgeSource == .body, height: 22) { editor.edgeSource = .body }
+                if editor.hasCutout {
+                    LatchButton(title: "CUTOUT", on: editor.usingCutout, height: 22) { editor.traceCutout = true }
+                        .help("Trace the guitar as cut out from the background: click it to select it, no tolerance needed.")
+                }
+                LatchButton(title: "BODY", on: !editor.usingCutout && editor.edgeSource == .body, height: 22) { editor.edgeSource = .body; editor.traceCutout = false }
                     .help("Grow out from the body click over colours like it. Best on a plain body.")
-                LatchButton(title: "BACKGROUND", on: editor.edgeSource == .background, height: 22) { editor.edgeSource = .background }
+                LatchButton(title: "BACKGROUND", on: !editor.usingCutout && editor.edgeSource == .background, height: 22) { editor.edgeSource = .background; editor.traceCutout = false }
                     .help("Take away the background, found from the picture's border, and keep what it surrounds. Best when the background is plain and the body is not (a burst, a figured top, a pickguard).")
             }
-            HStack(spacing: 8) {
+            if !editor.usingCutout { HStack(spacing: 8) {
                 FieldCaption("Tolerance")
                 LevelSlider(value: $editor.tolerance, range: 0.02...0.5)
                 LedReadout(text: String(format: "%.0f%%", editor.tolerance * 100), size: 10.5).frame(width: 44)
@@ -916,6 +1066,7 @@ struct BodyPanel: View {
             .help(editor.edgeSource == .body
                   ? "How far a colour may be from the clicked one and still count as body. Raise it if the selection stops short; lower it if it spills onto the background."
                   : "How far a colour may be from the background's and still count as background. Raise it if shadow or paper texture is taken as body; lower it if the selection eats into a pale body.")
+            }
             LampStepper(title: "Control points", value: $editor.controlPoints, range: 8...200)
             HStack(spacing: 8) {
                 BigLampButton(title: "TRACE", systemImage: "scribble.variable", enabled: canTrace) { trace() }
@@ -1283,6 +1434,14 @@ struct BodyCanvas: View {
             }
         }
         .contentShape(Rectangle())
+        .onContinuousHover { phase in
+            // Every click on the picture places a point, so over it the pointer is a sight.
+            if case .active(let q) = phase, CGRect(origin: xf.v(BP(0, 0)), size: CGSize(width: Double(ph.width) * xf.scale, height: Double(ph.height) * xf.scale)).contains(q) {
+                NSCursor.redDot.set()
+            } else {
+                NSCursor.arrow.set()
+            }
+        }
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { g in
                 if editor.drag == nil { NSApp.keyWindow?.makeFirstResponder(nil) }
@@ -1339,7 +1498,7 @@ struct BodyCanvas: View {
         let xLast = layout.xLastFret, halfLast = layout.outlineHalfWidth(at: layout.xLastFret)
         let underlay: (Image, CGAffineTransform)? = {
             guard showPhoto, let ph = editor.photo, let pl = placement else { return nil }
-            return (Image(decorative: ph.cg, scale: 1), photoTransform(pl, xf))
+            return (Image(decorative: ph.clear ?? ph.cg, scale: 1), photoTransform(pl, xf))
         }()
         let pts = shape?.points ?? []
         let picked = editor.selection
