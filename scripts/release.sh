@@ -10,6 +10,7 @@
 # Then:
 #   SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" ./scripts/release.sh 2.0.0
 #
+# Instead of the keychain profile, an App Store Connect API key: NOTARY_KEY_PATH, NOTARY_KEY_ID, NOTARY_ISSUER_ID.
 # Optional environment: NOTARY_PROFILE (default gm-notary), BUNDLE_ID (default local.neck.modeller; set the
 # reverse-DNS id you want to ship under), OUT (default ./release).
 # Output: release/Neck-Modeller-<version>.zip, a notarized, stapled app ready to publish.
@@ -34,7 +35,12 @@ UNIVERSAL=1 VERSION="$VERSION" BUILD_NUMBER="$(date +%Y%m%d%H%M)" ./make_app.sh 
 echo "==> Notarizing (this waits for Apple, usually a few minutes)"
 SUBMIT="$OUT/submit.zip"
 ditto -c -k --keepParent "$APP" "$SUBMIT"
-xcrun notarytool submit "$SUBMIT" --keychain-profile "$PROFILE" --wait
+if [ -n "${NOTARY_KEY_PATH:-}" ]; then
+  AUTH=(--key "$NOTARY_KEY_PATH" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+else
+  AUTH=(--keychain-profile "$PROFILE")
+fi
+xcrun notarytool submit "$SUBMIT" "${AUTH[@]}" --wait
 rm "$SUBMIT"
 
 echo "==> Stapling and checking"

@@ -2,18 +2,22 @@
 
 A native macOS app (SwiftUI + SceneKit) for making guitar necks and fretboards. The fretboard and the neck are separate parts that are designed to match: the neck takes the board's scale, frets, widths, thickness, nut style and truss-rod cutout from the Fretboard Designer, so they always fit together.
 
-Eight tabs in one window (⌘1 to ⌘8):
+Four steps, in order: **1 Fretboard → 2 Body → 3 Neck → 4 Guitar**, with a step strip showing what is done. Ten tabs in one window:
 
-1. **Fretboard Designer** – builds a dimensionally accurate fretboard solid, lets you inspect and measure it, and exports a binary STL (millimetres).
-2. **Markers** – plans fret dots and a custom 12th-fret inlay traced from an image, cuts them into the model and STL, and writes their own G-code files.
-3. **Toolpath** – generates G-code for GRBL or Duet / RepRapFirmware machines to machine the board from a blank, with animated playback.
-4. **Neck Designer** – models the matching neck: back carve, heel, flat headstock with tuner holes, truss-rod channel and carbon-fibre slots, with a live cross-section pane; exports a watertight STL for CAM (for example SwarfPath, including two-sided cutting).
-5. **Fret Template** – generates marker-hole G-code for the jig used to cut fret slots on a chop saw.
-6. **Fretboard Defaults** – starting values for the fretboard, the CNC jobs and the machine.
-7. **Neck Defaults** – starting values for the neck, plus the values it takes from the fretboard, shown locked.
-8. **Neck Pocket** (beside Neck Designer, ⌘8) – G-code to cut the matching neck pocket into a guitar body, a separate job, shown in a block of body wood with the neck sitting in it.
+| Tab | Step | Shortcut | What it does |
+|---|---|---|---|
+| **Fretboard Designer** | 1 | ⌘1 | A dimensionally accurate fretboard solid to inspect, measure and export as STL (mm). |
+| **Markers** | 1 | ⌘5 | Fret dots and a custom 12th-fret inlay traced from an image, with their own G-code. |
+| **Toolpath** | 1 | ⌘6 | G-code for GRBL or Duet / RepRapFirmware machines to machine the board, with playback. |
+| **Body Designer** | 2 | ⌘2 | A body outline traced from a photo or drawn by hand, a library, 3D view, STL, SVG and DXF. |
+| **Neck Designer** | 3 | ⌘3 | The matching neck: back carve, heel, headstock, truss rod, carbon slots, cross-section, STL. |
+| **Guitar** | 4 | ⌘4 | The whole guitar assembled, or pulled apart into its parts. |
+| **Neck Pocket** | optional | ⌘7 | G-code to cut the matching neck pocket into the body. |
+| **Fret Template** | optional | ⌘8 | Marker-hole G-code for the chop-saw fret slot jig. |
+| **Fretboard Defaults** | | ⌘9 | Starting values for the board, CNC jobs and machine. |
+| **Neck Defaults** | | ⌘0 | Starting values for the neck, with the board's values shown locked. |
 
-Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer. Version 1.0 was released as **Fretboard Modeller** (tag `v1.0.0`); 2.0 opens its `.fretboard` projects and, on first launch, copies its saved defaults (the 1.x app and its files are left untouched).
+Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer; 2.2 added the Body Designer and the assembled Guitar view. Version 1.0 was released as **Fretboard Modeller** (tag `v1.0.0`); 2.0 opens its `.fretboard` projects and, on first launch, copies its saved defaults (the 1.x app and its files are left untouched).
 
 A full illustrated walk-through is in [`docs/Neck-Modeller-User-Guide.pdf`](docs/Neck-Modeller-User-Guide.pdf).
 
@@ -44,8 +48,18 @@ A full illustrated walk-through is in [`docs/Neck-Modeller-User-Guide.pdf`](docs
 - **Keeping G-code current:** changing the markers, the image or a job setting after generating marks the G-code out of date and shows an **UPDATE G-CODE** prompt. Exporting out-of-date G-code asks first (Update / Export Old G-code / Cancel).
 - Air-cut first with Z raised, then try scrap hardwood.
 
-## Body Designer photos
-Importing a photo removes its background (an option, on by default; macOS 14 or later), using Apple's on-device subject detection. Tracing then runs in five steps: level from a string, bass edge, treble edge, centre line, body, with a red-dot sight as the pointer. Photos are never saved.
+## Body Designer
+![Body Designer](docs/img/body.png)
+
+The body outline is made in the same frame as the board, with the board and neck drawn over it.
+- **From a photo:** photograph the body from above with the neck or fretboard on it. It is scaled from the board's width at the last fret. The background is removed on import (an option, on by default; macOS 14 or later), using Apple's on-device subject detection; photos are never saved.
+- **Tracing** runs in five steps: level from a string, bass edge, treble edge, centre line, body, with a red-dot sight as the pointer. TRACE turns the selection into editable points.
+- **Editing and export:** drag, add, delete or box-select points; keep outlines in a library; see the body in 3D with the neck pocket cut; export STL, SVG or DXF.
+
+## Guitar
+![Guitar](docs/img/guitar.png)
+
+The body with its pocket, the neck and the board assembled, with an explode slider and views from each end.
 
 ## Neck Designer
 ![Neck Designer](docs/img/neck.png)
@@ -128,8 +142,10 @@ Requires macOS 13+ and a Swift 5.9+ toolchain (Command Line Tools are enough).
 
 ```sh
 xcrun notarytool store-credentials "gm-notary" --apple-id YOU@EXAMPLE.COM --team-id TEAMID --password APP-SPECIFIC-PASSWORD   # once
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.neckmodeller ./scripts/release.sh 2.0.0
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.neckmodeller ./scripts/release.sh 2.2.0
 ```
+
+Instead of a keychain profile, notarization can use an App Store Connect API key: set `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`.
 
 `scripts/release.sh` runs the tests, builds a universal (Apple Silicon + Intel) app signed with the hardened runtime, submits it to Apple's notary service, staples the ticket, checks it with Gatekeeper and writes `release/Neck-Modeller-<version>.zip` with a SHA-256 file. `./scripts/make-guide.sh` regenerates the PDF guide from `docs/guide.html` using headless Chrome.
 
@@ -146,7 +162,7 @@ DYLD_LIBRARY_PATH=$U swift test -Xswiftc -F$F -Xlinker -F$F -Xlinker -rpath -Xli
 
 ## Layout
 - `Sources/FretboardKit` – geometry, mesh, STL, measurements, toolpath and G-code generation, fret template, and the neck model in `Neck/` (no UI)
-- `Sources/FretboardApp` – SwiftUI app, SceneKit viewers, the seven tabs in the single window (`AppShell.swift` lists them)
+- `Sources/FretboardApp` – SwiftUI app, SceneKit viewers, the ten tabs in the single window (`AppShell.swift` lists them)
 - `Tests/FretboardKitTests` – geometry, mesh, toolpath, template and neck tests
 - `docs/` – user guide (PDF + HTML source) and screenshots
 - `tools/make_icon.swift` – renders the app icon (`Resources/AppIcon.icns`)
