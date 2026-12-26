@@ -90,6 +90,8 @@ struct ModelViewer: NSViewRepresentable {
     var marks: [(SIMD3<Double>, SIMD3<Double>)] = []
     /// Turned over to show the underside, still lit from above.
     var flipped = false
+    /// A finished material in place of the plain one.
+    var dress: SCNMaterial? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -151,6 +153,10 @@ struct ModelViewer: NSViewRepresentable {
         if c.lastPresetToken != presetToken {
             c.lastPresetToken = presetToken
             c.frame(preset: preset, layout: layout)
+        }
+        if let dress {
+            Finishing.dress(c.boardNode, dress)
+            if let s = view.scene { Finishing.light(s) }
         }
         c.fretNode.isHidden = !showFrets
         c.dimNode.isHidden = !showDimensions

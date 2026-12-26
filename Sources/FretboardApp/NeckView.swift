@@ -69,14 +69,17 @@ struct NeckView: View {
     @State private var presetToken = 0
     @State private var showBoard = true
     @AppStorage("neckShowSection") private var showSection = true
+    @StateObject private var look = GuitarLook()
 
     var body: some View {
-        VStack(spacing: 0) {
+        let _ = look.update(project.appearance, shape: project.body.shape, markers: store.markers, layout: store.layout)
+        return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
                 NeckSetupPanel().frame(width: 330)
                 NeckViewer(neck: neckStore.mesh, board: showBoard ? store.mesh : nil,
                            version: neckStore.version &* 31 &+ store.meshVersion &* 7 &+ (showBoard ? 1 : 0),
-                           xEnd: store.layout.xEnd, preset: preset, presetToken: presetToken)
+                           xEnd: store.layout.xEnd, preset: preset, presetToken: presetToken,
+                           look: look, lookVersion: look.version)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                     .padding(1)
                     .gmCard()
@@ -362,6 +365,8 @@ struct NeckViewer: NSViewRepresentable {
     let xEnd: Double
     let preset: ViewPreset
     let presetToken: Int
+    let look: GuitarLook
+    let lookVersion: Int
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -386,6 +391,7 @@ struct NeckViewer: NSViewRepresentable {
         }
         let amb = SCNNode(); amb.light = SCNLight(); amb.light!.type = .ambient; amb.light!.intensity = 300
         scene.rootNode.addChildNode(amb)
+        Finishing.light(scene)
         c.view = view
         view.onResize = { [weak c] in c?.frame(preset: c?.lastPreset ?? .iso) }
         return view
@@ -400,6 +406,14 @@ struct NeckViewer: NSViewRepresentable {
             c.boardNode.geometry = board.map { Coordinator.geometry($0, color: NSColor(calibratedRed: 0.30, green: 0.17, blue: 0.10, alpha: 1)) }
             if !c.framed, neck != nil { c.framed = true; c.frame(preset: preset) }
         }
+        if c.builtLook != lookVersion || c.dressed != version {
+            c.builtLook = lookVersion
+            c.dressed = version
+            Finishing.dress(c.neckNode, look.neck)
+            Finishing.dress(c.boardNode, look.board)
+            c.boardNode.childNodes.forEach { $0.removeFromParentNode() }
+            if board != nil { c.boardNode.addChildNode(look.frets) }
+        }
         if c.lastPresetToken != presetToken {
             c.lastPresetToken = presetToken
             c.lastPreset = preset
@@ -411,7 +425,7 @@ struct NeckViewer: NSViewRepresentable {
     final class Coordinator: NSObject {
         let modelNode = SCNNode(), neckNode = SCNNode(), boardNode = SCNNode(), cameraNode = SCNNode()
         weak var view: ZoomSCNView?
-        var builtVersion = -1, lastPresetToken = 0, framed = false
+        var builtVersion = -1, lastPresetToken = 0, framed = false, builtLook = -1, dressed = -1
         var lastPreset: ViewPreset = .iso
         var xEnd = 500.0
 

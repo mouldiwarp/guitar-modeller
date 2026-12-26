@@ -870,6 +870,7 @@ struct Body3DView: View {
     @EnvironmentObject var project: ProjectController
     @ObservedObject var editor: BodyEditor
     @StateObject private var cache = BodyMesh.Cache()
+    @StateObject private var look = GuitarLook()
     @State private var back = false
 
     var body: some View {
@@ -878,11 +879,12 @@ struct Body3DView: View {
             let input = BodyMesh.Input(shape, store: store, project: project)
             let bridge = shape.bridge ?? BridgeMarker()
             let x = bridge.x(layout)
+            let _ = look.update(project.appearance, shape: shape, markers: store.markers, layout: layout)
             Group {
                 if let m = cache.mesh {
                     ModelViewer(mesh: m, layout: layout, meshVersion: cache.version, preset: .iso, presetToken: editor.modelFitToken,
                                 showFrets: false, showDimensions: false, picks: $editor.modelPicks, fit: (m.boundsMin, m.boundsMax),
-                                marks: marks(shape, x: x, span: bridge.span), flipped: back)
+                                marks: marks(shape, x: x, span: bridge.span), flipped: back, dress: look.body)
                 } else {
                     Color.clear
                 }

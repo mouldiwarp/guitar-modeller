@@ -12,6 +12,7 @@ struct GuitarView: View {
     @State private var preset: ViewPreset = .iso
     @State private var presetToken = 0
     @StateObject private var bodyCache = BodyMesh.Cache()
+    @StateObject private var look = GuitarLook()
         @AppStorage("guitarExplode") private var explode = 0.0
     @AppStorage("guitarShowBody") private var showBody = true
     @AppStorage("guitarShowNeck") private var showNeck = true
@@ -21,12 +22,15 @@ struct GuitarView: View {
     private var neckOffset: Double { NeckPocketToolpath.neckZOffset(board: layout, neck: project.neck, project.pocket) }
 
     var body: some View {
-        VStack(spacing: 0) {
+        let _ = look.update(project.appearance, shape: project.body.shape, markers: store.markers, layout: layout)
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+            FinishPanel().frame(width: 260).padding(.leading, 10).padding(.vertical, 10)
             GuitarViewer(body: showBody ? bodyCache.mesh : nil, saddle: showBody ? saddle : nil, neck: showNeck ? neckStore.mesh : nil, board: showBoard ? store.mesh : nil,
                          neckOffset: neckOffset, explode: explode,
                          version: bodyCache.version &* 31 &+ neckStore.version &* 7 &+ store.meshVersion &* 3
                             &+ ((showBody ? 1 : 0) + (showNeck ? 2 : 0) + (showBoard ? 4 : 0)) &* 1_000_003,
-                         preset: preset, presetToken: presetToken)
+                         preset: preset, presetToken: presetToken, look: look, lookVersion: look.version)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .padding(1)
                 .gmCard()
@@ -37,6 +41,7 @@ struct GuitarView: View {
                     }
                 }
                 .padding(10)
+            }
             HStack(spacing: 14) {
                 HStack(spacing: 4) {
                     ForEach(ViewPreset.allCases) { p in
@@ -117,6 +122,8 @@ struct GuitarViewer: NSViewRepresentable {
     let version: Int
     let preset: ViewPreset
     let presetToken: Int
+    let look: GuitarLook
+    let lookVersion: Int
 
     /// How far each part moves when fully exploded (mm): the neck up out of the pocket, the board up off the neck.
     static let neckLift = 90.0, boardLift = 60.0
@@ -146,6 +153,7 @@ struct GuitarViewer: NSViewRepresentable {
         }
         let amb = SCNNode(); amb.light = SCNLight(); amb.light!.type = .ambient; amb.light!.intensity = 300
         scene.rootNode.addChildNode(amb)
+        Finishing.light(scene)
         c.view = view
         view.onResize = { [weak c] in c?.frame(preset: c?.lastPreset ?? .iso) }
         return view
@@ -169,6 +177,15 @@ struct GuitarViewer: NSViewRepresentable {
                !(c.view?.userMoved ?? false) {
                 c.frame(preset: c.lastPreset)
             }
+        }
+        if c.builtLook != lookVersion || c.dressed != version {
+            c.builtLook = lookVersion
+            c.dressed = version
+            Finishing.dress(c.bodyNode, look.body)
+            Finishing.dress(c.neckNode, look.neck)
+            Finishing.dress(c.boardNode, look.board)
+            c.boardNode.childNodes.forEach { $0.removeFromParentNode() }
+            if board != nil { c.boardNode.addChildNode(look.frets) }
         }
         c.neckNode.position = SCNVector3(0, 0, neckOffset + explode * Self.neckLift)
         c.boardNode.position = SCNVector3(0, 0, neckOffset + explode * (Self.neckLift + Self.boardLift))
@@ -196,7 +213,7 @@ struct GuitarViewer: NSViewRepresentable {
         let modelNode = SCNNode(), bodyNode = SCNNode(), neckNode = SCNNode(), boardNode = SCNNode()
         let cameraNode = SCNNode()
         weak var view: ZoomSCNView?
-        var builtVersion = -1, lastPresetToken = 0
+        var builtVersion = -1, lastPresetToken = 0, builtLook = -1, dressed = -1
         var lastPreset: ViewPreset = .iso
         var bounds: (SIMD3<Double>, SIMD3<Double>)?
         /// How far the exploded parts are lifted now, so a view frames them where they are.
