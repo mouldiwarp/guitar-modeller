@@ -28,6 +28,8 @@ public struct ProjectFile: Codable, Equatable, Sendable {
     public var body = BodySettings()
     /// Woods and finishes for the 3D views.
     public var appearance = Appearance()
+    /// Hardware shown on the finished guitar.
+    public var hardware = Hardware()
 
     public init() {}
 

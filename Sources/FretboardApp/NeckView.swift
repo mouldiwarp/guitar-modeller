@@ -72,7 +72,8 @@ struct NeckView: View {
     @StateObject private var look = GuitarLook()
 
     var body: some View {
-        let _ = look.update(project.appearance, shape: project.body.shape, markers: store.markers, layout: store.layout)
+        let _ = look.update(project.appearance, hardware: project.hardware, shape: project.body.shape, markers: store.markers, layout: store.layout,
+                            neck: project.neck, nutSlot: project.toolpath.settings.nutSlot)
         return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
                 NeckSetupPanel().frame(width: 330)
@@ -412,7 +413,11 @@ struct NeckViewer: NSViewRepresentable {
             Finishing.dress(c.neckNode, look.neck)
             Finishing.dress(c.boardNode, look.board)
             c.boardNode.childNodes.forEach { $0.removeFromParentNode() }
-            if board != nil { c.boardNode.addChildNode(look.frets) }
+            if board != nil {
+                c.boardNode.addChildNode(look.frets)
+                fit(look.nut, on: c.boardNode, as: "nut")
+            }
+            fit(neck != nil ? look.tuners : SCNNode(), on: c.neckNode, as: "tuners")
         }
         if c.lastPresetToken != presetToken {
             c.lastPresetToken = presetToken

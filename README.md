@@ -62,6 +62,10 @@ The body outline is made in the same frame as the board, with the board and neck
 
 The body with its pocket, the neck and the board assembled, with an explode slider and views from each end.
 
+**Woods and finishes:** timbers for body, top cap, neck and fretboard; natural, sunburst, translucent and solid finishes in gloss or satin; inlay and fret materials. The grain is drawn by the app, not photographed. Saved with the project.
+
+**Hardware:** humbuckers (open black or zebra, or covered), P90s and uncovered single coils in the body's routs; a tune-o-matic and tailpiece or a fixed bridge on the saddle line; tuners, strap pins and a bone nut. Drawn in typical sizes for looks only: not cut, exported or to any maker's drawings.
+
 ## Neck Designer
 ![Neck Designer](docs/img/neck.png)
 

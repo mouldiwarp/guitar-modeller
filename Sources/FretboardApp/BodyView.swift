@@ -879,7 +879,8 @@ struct Body3DView: View {
             let input = BodyMesh.Input(shape, store: store, project: project)
             let bridge = shape.bridge ?? BridgeMarker()
             let x = bridge.x(layout)
-            let _ = look.update(project.appearance, shape: shape, markers: store.markers, layout: layout)
+            let _ = look.update(project.appearance, hardware: project.hardware, shape: shape, markers: store.markers, layout: layout,
+                                neck: project.neck, nutSlot: project.toolpath.settings.nutSlot)
             Group {
                 if let m = cache.mesh {
                     ModelViewer(mesh: m, layout: layout, meshVersion: cache.version, preset: .iso, presetToken: editor.modelFitToken,

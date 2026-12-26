@@ -2,28 +2,49 @@ import SwiftUI
 import SceneKit
 import FretboardKit
 
-/// The materials for the guitar as it stands, remade only when something they come from changes.
+/// The materials and hardware for the guitar as it stands, remade only when something they come from changes.
 @MainActor
 final class GuitarLook: ObservableObject {
     private struct Key: Equatable {
-        var appearance: Appearance, points: [SIMD2<Double>], thickness: Double, markers: MarkerSettings, board: FretboardParameters
+        var appearance: Appearance, hardware: Hardware, shape: BodyShape?, markers: MarkerSettings, board: FretboardParameters
+        var neck: NeckParameters, nutSlot: NutSlotSettings, neckZ: Double
     }
     private var key: Key?
     private(set) var body = SCNMaterial(), neck = SCNMaterial(), board = SCNMaterial()
     private(set) var frets = SCNNode()
+    /// Hardware carried by each part: on the body (pickups, bridge, strap pins), the board (nut) and the neck (tuners).
+    private(set) var bodyHardware = SCNNode(), nut = SCNNode(), tuners = SCNNode()
     private(set) var version = 0
 
-    func update(_ appearance: Appearance, shape: BodyShape?, markers: MarkerSettings, layout: FretboardLayout) {
-        let new = Key(appearance: appearance, points: shape?.points ?? [], thickness: shape?.thickness ?? 45,
-                      markers: markers, board: layout.params)
+    func update(_ appearance: Appearance, hardware: Hardware, shape: BodyShape?, markers: MarkerSettings, layout: FretboardLayout,
+                neck params: NeckParameters, nutSlot: NutSlotSettings, neckZ: Double = 0) {
+        let new = Key(appearance: appearance, hardware: hardware, shape: shape, markers: markers, board: layout.params,
+                      neck: params, nutSlot: nutSlot, neckZ: neckZ)
         guard new != key else { return }
         key = new
-        body = Finishing.material(.body, appearance, map: shape.map(Finishing.bodyMap), thickness: new.thickness)
+        body = Finishing.material(.body, appearance, map: shape.map(Finishing.bodyMap), thickness: shape?.thickness ?? 45)
         neck = Finishing.material(.neck, appearance, map: nil)
         board = Finishing.material(.board, appearance, map: Finishing.inlayMap(markers, layout))
         frets = Finishing.frets(layout, appearance)
+        let model = HardwareModel(board: layout, strings: markers.strings, body: shape, neckZ: neckZ)
+        var onBody = model.pickups(hardware)
+        if shape != nil, let kind = hardware.bridge { onBody += model.bridgeParts(kind, hardware.bridgeFinish) }
+        if let pins = hardware.strapPins { onBody += model.strapPins(pins) }
+        bodyHardware = Finishing.node(onBody)
+        nut = Finishing.node(hardware.boneNut ? model.nut(slot: nutSlot, ledge: params.nutLedge(fenderNut: layout.params.fenderNut)) : [])
+        tuners = Finishing.node(hardware.tuners.map {
+            HardwareModel.tuners(NeckModel.tunerLayout(board: layout, neck: params, strings: markers.strings), $0)
+        } ?? [])
         version &+= 1
     }
+}
+
+/// Puts `child` on `node` in place of whatever hardware it carried.
+@MainActor
+func fit(_ child: SCNNode, on node: SCNNode, as name: String) {
+    node.childNode(withName: name, recursively: false)?.removeFromParentNode()
+    child.name = name
+    node.addChildNode(child)
 }
 
 /// Woods and finishes, picked from the library.
@@ -59,6 +80,10 @@ struct FinishPanel: View {
                 pick("Inlays", \.inlay, InlayStock.allCases, \.title) { $0.colour }
                 pick("Frets", \.frets, FretStock.allCases, \.title) { $0.colour }
 
+                HardwareControls()
+
+                Text("Hardware is drawn in typical sizes, not to any maker's drawings.")
+                    .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 Text("Saved with the project. The grain is drawn to look the part; real timber will differ.")
                     .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             }
@@ -111,6 +136,85 @@ struct FinishPanel: View {
                     project.appearance[keyPath: key] = s
                 }
             }
+        }
+    }
+}
+
+/// Which hardware is shown, and in what.
+struct HardwareControls: View {
+    @EnvironmentObject var project: ProjectController
+
+    var body: some View {
+        SectionLabel("Pickups").padding(.top, 4)
+        let fitted = Pickup.Slot.allCases.filter { project.body.shape?[$0] != nil }
+        if fitted.isEmpty {
+            Text("No pickup routs yet: add them in step 2 (Body).")
+                .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+        }
+        ForEach(fitted, id: \.self) { slot in
+            if let kind = project.body.shape?[slot]?.kind { pickup(slot, kind) }
+        }
+
+        SectionLabel("Hardware").padding(.top, 4)
+        optional("Bridge", \.bridge, BridgeHardware.allCases, \.title)
+        if project.hardware.bridge != nil {
+            choice("Metal", project.hardware.bridgeFinish.title) {
+                ForEach(MetalFinish.allCases, id: \.self) { m in Button(m.title) { project.hardware.bridgeFinish = m } }
+            }
+        }
+        optional("Tuners", \.tuners, MetalFinish.allCases, \.title)
+        optional("Pins", \.strapPins, MetalFinish.allCases, \.title)
+        choice("Nut", project.hardware.boneNut ? "Bone" : "Off") {
+            Button("Bone") { project.hardware.boneNut = true }
+            Button("Off") { project.hardware.boneNut = false }
+        }
+    }
+
+    @ViewBuilder private func pickup(_ slot: Pickup.Slot, _ kind: Pickup.Kind) -> some View {
+        let style = project.hardware[slot]
+        LatchButton(title: "\(slot.rawValue) \(kind.title)".uppercased(), on: style.on, tint: Theme.gold, height: 20) {
+            project.hardware[slot].on.toggle()
+        }
+        if style.on {
+            switch kind {
+            case .humbucker:
+                choice("Cover", style.cover?.title ?? "None") {
+                    Button("None") { project.hardware[slot].cover = nil }
+                    ForEach(MetalFinish.allCases, id: \.self) { m in Button(m.title) { project.hardware[slot].cover = m } }
+                }
+                if style.cover == nil {
+                    choice("Bobbins", style.bobbins.title) {
+                        ForEach(Bobbins.allCases, id: \.self) { v in Button(v.title) { project.hardware[slot].bobbins = v } }
+                    }
+                }
+            case .p90:
+                choice("Cover", style.p90.title) {
+                    ForEach(P90Cover.allCases, id: \.self) { v in Button(v.title) { project.hardware[slot].p90 = v } }
+                }
+            case .single:
+                EmptyView()
+            }
+        }
+    }
+
+    /// A menu with "Off" first.
+    private func optional<T: Hashable>(_ name: String, _ key: WritableKeyPath<Hardware, T?>, _ all: [T], _ title: KeyPath<T, String>) -> some View {
+        choice(name, project.hardware[keyPath: key]?[keyPath: title] ?? "Off") {
+            Button("Off") { project.hardware[keyPath: key] = nil }
+            ForEach(all, id: \.self) { v in Button(v[keyPath: title]) { project.hardware[keyPath: key] = v } }
+        }
+    }
+
+    private func choice<Content: View>(_ name: String, _ title: String, @ViewBuilder items: () -> Content) -> some View {
+        HStack(spacing: 6) {
+            FieldCaption(name).frame(width: 54, alignment: .leading)
+            Menu(content: items) {
+                Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Theme.amber).lineLimit(1)
+            }
+            .menuStyle(.borderlessButton)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .gmWell()
         }
     }
 }

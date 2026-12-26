@@ -92,6 +92,8 @@ struct ModelViewer: NSViewRepresentable {
     var flipped = false
     /// A finished material in place of the plain one.
     var dress: SCNMaterial? = nil
+    /// A nut to show in place of the line that marks it.
+    var nut: [HardwarePart] = []
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -144,8 +146,11 @@ struct ModelViewer: NSViewRepresentable {
         c.markNode.childNodes.forEach { $0.removeFromParentNode() }
         for (a, b) in marks { c.markNode.addChildNode(Coordinator.stroke(a, b, color: Coordinator.markColor)) }
 
-        if c.builtVersion != meshVersion || c.builtOnce == false {
-            c.rebuild(mesh: mesh, layout: layout, slotted: slottedFrets)
+        // The nut can change without the mesh (turned off, or other string gauges).
+        let nutShape = nut.flatMap(\.positions)
+        if c.builtVersion != meshVersion || c.builtOnce == false || c.builtNut != nutShape {
+            c.builtNut = nutShape
+            c.rebuild(mesh: mesh, layout: layout, slotted: slottedFrets, nut: nut)
             if !c.builtOnce { c.frame(preset: preset, layout: layout) }
             c.builtVersion = meshVersion
             c.builtOnce = true
@@ -167,6 +172,7 @@ struct ModelViewer: NSViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject {
+        var builtNut: [SIMD3<Double>] = []
         let modelNode = SCNNode()
         let boardNode = SCNNode()
         let fretNode = SCNNode()
@@ -221,12 +227,12 @@ struct ModelViewer: NSViewRepresentable {
             return node
         }
 
-        func rebuild(mesh: IndexedMesh, layout L: FretboardLayout, slotted: Set<Int> = []) {
+        func rebuild(mesh: IndexedMesh, layout L: FretboardLayout, slotted: Set<Int> = [], nut: [HardwarePart] = []) {
             boardNode.geometry = Self.geometry(from: mesh, smoothTop: fit == nil, smoothBack: fit != nil)
             fretNode.childNodes.forEach { $0.removeFromParentNode() }
             dimNode.childNodes.forEach { $0.removeFromParentNode() }
             guard fit == nil else { return }
-            addFrets(L, skipping: slotted)
+            addFrets(L, skipping: slotted, nut: nut)
             addDimensions(L)
         }
 
@@ -323,7 +329,7 @@ struct ModelViewer: NSViewRepresentable {
             return n
         }
 
-        func addFrets(_ L: FretboardLayout, skipping slotted: Set<Int> = []) {
+        func addFrets(_ L: FretboardLayout, skipping slotted: Set<Int> = [], nut: [HardwarePart] = []) {
             var segs: [(SIMD3<Double>, SIMD3<Double>)] = []
             for n in 1...L.params.fretCount where !slotted.contains(n) {
                 let x = L.fretX(n)
@@ -335,10 +341,14 @@ struct ModelViewer: NSViewRepresentable {
                     segs.append((SIMD3(x, y0, L.topZ(x: x, y: y0) + 0.05), SIMD3(x, y1, L.topZ(x: x, y: y1) + 0.05)))
                 }
             }
-            // nut line
-            let hwN = L.taperHalfWidth(at: L.xNut)
-            segs.append((SIMD3(L.xNut, -hwN, L.topZ(x: L.xNut, y: -hwN) + 0.05),
-                         SIMD3(L.xNut, hwN, L.topZ(x: L.xNut, y: hwN) + 0.05)))
+            // The nut, or a line where it goes.
+            if nut.isEmpty {
+                let hwN = L.taperHalfWidth(at: L.xNut)
+                segs.append((SIMD3(L.xNut, -hwN, L.topZ(x: L.xNut, y: -hwN) + 0.05),
+                             SIMD3(L.xNut, hwN, L.topZ(x: L.xNut, y: hwN) + 0.05)))
+            } else {
+                fretNode.addChildNode(Finishing.node(nut))
+            }
             fretNode.addChildNode(Self.lines(segs, color: NSColor(calibratedRed: 0.85, green: 0.85, blue: 0.9, alpha: 1)))
 
         }

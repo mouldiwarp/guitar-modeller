@@ -75,6 +75,7 @@ final class ProjectController: ObservableObject {
         p.pocket = pocket
         p.body = body
         p.appearance = appearance
+        p.hardware = hardware
         return p
     }
 
@@ -86,6 +87,7 @@ final class ProjectController: ObservableObject {
         pocket = p.pocket
         body = p.body
         appearance = p.appearance
+        hardware = p.hardware
         toolpath.settings = p.cnc
         toolpath.clear()
         // An inlay mode with no artwork would show nothing: start from the bundled default, which can be replaced.
@@ -101,6 +103,7 @@ final class ProjectController: ObservableObject {
         p.pocket = pocket
         p.body = body
         p.appearance = appearance
+        p.hardware = hardware
         apply(p)
     }
 
@@ -127,6 +130,8 @@ final class ProjectController: ObservableObject {
     @Published var body = BodySettings()
     /// Woods and finishes (saved with the project).
     @Published var appearance = Appearance()
+    /// Hardware on the finished guitar (saved with the project).
+    @Published var hardware = Hardware()
     /// Builds the neck mesh for the Neck tab.
     let neckStore = NeckStore()
     /// Builds the neck pocket job for the Neck Pocket tab.

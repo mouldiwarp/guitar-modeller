@@ -88,6 +88,14 @@ struct ViewerPanel: View {
     @Binding var picks: [SIMD3<Double>]
     let showFrets: Bool
     let showDimensions: Bool
+    @EnvironmentObject var project: ProjectController
+
+    private var nut: [HardwarePart] {
+        guard project.hardware.boneNut, store.errors.isEmpty else { return [] }
+        let model = HardwareModel(board: store.layout, strings: store.markers.strings, body: nil, neckZ: 0)
+        return model.nut(slot: project.toolpath.settings.nutSlot,
+                         ledge: project.neck.nutLedge(fenderNut: store.layout.params.fenderNut))
+    }
 
     var body: some View {
         ModelViewer(
@@ -99,7 +107,8 @@ struct ViewerPanel: View {
             presetToken: presetToken,
             showFrets: showFrets,
             showDimensions: showDimensions,
-            picks: $picks
+            picks: $picks,
+            nut: nut
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .padding(1)

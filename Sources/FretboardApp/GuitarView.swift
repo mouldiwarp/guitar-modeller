@@ -22,14 +22,15 @@ struct GuitarView: View {
     private var neckOffset: Double { NeckPocketToolpath.neckZOffset(board: layout, neck: project.neck, project.pocket) }
 
     var body: some View {
-        let _ = look.update(project.appearance, shape: project.body.shape, markers: store.markers, layout: layout)
+        let _ = look.update(project.appearance, hardware: project.hardware, shape: project.body.shape, markers: store.markers, layout: layout,
+                            neck: project.neck, nutSlot: project.toolpath.settings.nutSlot, neckZ: neckOffset)
         return VStack(spacing: 0) {
             HStack(spacing: 0) {
             FinishPanel().frame(width: 260).padding(.leading, 10).padding(.vertical, 10)
-            GuitarViewer(body: showBody ? bodyCache.mesh : nil, saddle: showBody ? saddle : nil, neck: showNeck ? neckStore.mesh : nil, board: showBoard ? store.mesh : nil,
+            GuitarViewer(body: showBody ? bodyCache.mesh : nil, saddle: showBody && project.hardware.bridge == nil ? saddle : nil, neck: showNeck ? neckStore.mesh : nil, board: showBoard ? store.mesh : nil,
                          neckOffset: neckOffset, explode: explode,
                          version: bodyCache.version &* 31 &+ neckStore.version &* 7 &+ store.meshVersion &* 3
-                            &+ ((showBody ? 1 : 0) + (showNeck ? 2 : 0) + (showBoard ? 4 : 0)) &* 1_000_003,
+                            &+ ((showBody ? 1 : 0) + (showNeck ? 2 : 0) + (showBoard ? 4 : 0) + (project.hardware.bridge == nil ? 0 : 8)) &* 1_000_003,
                          preset: preset, presetToken: presetToken, look: look, lookVersion: look.version)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
                 .padding(1)
@@ -185,7 +186,12 @@ struct GuitarViewer: NSViewRepresentable {
             Finishing.dress(c.neckNode, look.neck)
             Finishing.dress(c.boardNode, look.board)
             c.boardNode.childNodes.forEach { $0.removeFromParentNode() }
-            if board != nil { c.boardNode.addChildNode(look.frets) }
+            if board != nil {
+                c.boardNode.addChildNode(look.frets)
+                fit(look.nut, on: c.boardNode, as: "nut")
+            }
+            fit(body != nil ? look.bodyHardware : SCNNode(), on: c.bodyNode, as: "hardware")
+            fit(neck != nil ? look.tuners : SCNNode(), on: c.neckNode, as: "tuners")
         }
         c.neckNode.position = SCNVector3(0, 0, neckOffset + explode * Self.neckLift)
         c.boardNode.position = SCNVector3(0, 0, neckOffset + explode * (Self.neckLift + Self.boardLift))

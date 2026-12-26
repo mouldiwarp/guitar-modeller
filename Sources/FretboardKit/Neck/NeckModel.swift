@@ -474,3 +474,24 @@ public struct NeckModel {
         return m
     }
 }
+
+/// Where the tuners go: post centres in board coordinates, with the headstock they sit on.
+public struct TunerLayout: Sendable {
+    public var posts: [SIMD2<Double>]
+    /// The headstock's edge, in board coordinates.
+    public var outline: [SIMD2<Double>]
+    public var faceZ: Double, backZ: Double
+}
+
+extension NeckModel {
+    public static func tunerLayout(board: FretboardLayout, neck: NeckParameters, strings: StringSpacing,
+                                   extra: [HeadstockShape] = []) -> TunerLayout {
+        let shapes = HeadstockLibrary.all(board: board, neck: neck, extra: extra)
+        let model = NeckModel(board: board, neck: neck, shape: shapes.first { $0.id == neck.headstock } ?? shapes[0], strings: strings)
+        let posts = model.shape.holes.filter { $0.x > 0 }.map { SIMD2(board.xEnd + $0.x, $0.y) }
+        // The face steps down from the neck; by the first post it is down.
+        let face = model.topZ((posts.map(\.x).min() ?? board.xEnd + 40), 0)
+        return TunerLayout(posts: posts, outline: model.shape.outline.map { SIMD2(board.xEnd + $0.x, $0.y) },
+                           faceZ: face, backZ: -model.flatBackDepth)
+    }
+}

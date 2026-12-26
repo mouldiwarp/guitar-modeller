@@ -187,12 +187,46 @@ enum Finishing {
         PlanMap.mask(markers.dotCentres(L).map(markers.dotRing) + markers.inlayRings(L))
     }
 
-    /// The fret wires, crowned and following the board's radius, the zero fret included.
+    private static func colour(_ c: RGB) -> NSColor { NSColor(srgbRed: c.x, green: c.y, blue: c.z, alpha: 1) }
+
+    static func hardwareMaterial(_ material: HardwareMaterial) -> SCNMaterial {
+        let m = SCNMaterial()
+        m.lightingModel = .physicallyBased
+        m.isDoubleSided = true
+        // Metals are only part metal here: the room they would mirror is dark, and they would read as black.
+        func set(_ c: RGB, metal: Double, rough: Double) {
+            m.diffuse.contents = colour(c); m.metalness.contents = metal; m.roughness.contents = rough
+        }
+        switch material {
+        case .metal(.black): set(RGB(0.11, 0.11, 0.12), metal: 0.5, rough: 0.2)
+        case .metal(.nickel): set(RGB(0.84, 0.80, 0.70), metal: 0.4, rough: 0.3)
+        case .metal(.chrome): set(RGB(0.95, 0.96, 1.0), metal: 0.4, rough: 0.12)
+        case .metal(.gold): set(RGB(1.0, 0.79, 0.34), metal: 0.38, rough: 0.2)
+        case .plastic(let c): set(c, metal: 0, rough: 0.34)
+        case .bone: set(RGB(0.91, 0.88, 0.78), metal: 0, rough: 0.42)
+        case .winding: set(RGB(0.56, 0.27, 0.14), metal: 0.4, rough: 0.38)
+        }
+        return m
+    }
+
+    static func node(_ parts: [HardwarePart]) -> SCNNode {
+        let root = SCNNode()
+        for part in parts where !part.positions.isEmpty {
+            let v = { (p: SIMD3<Double>) in SCNVector3(p.x, p.y, p.z) }
+            let g = SCNGeometry(sources: [SCNGeometrySource(vertices: part.positions.map(v)), SCNGeometrySource(normals: part.normals.map(v))],
+                                elements: [SCNGeometryElement(indices: (0..<Int32(part.positions.count)).map { $0 }, primitiveType: .triangles)])
+            g.materials = [hardwareMaterial(part.material)]
+            root.addChildNode(SCNNode(geometry: g))
+        }
+        return root
+    }
+
+    /// The fret wires, crowned and following the board's radius. The nut is separate (see `HardwareModel`).
     static func frets(_ L: FretboardLayout, _ a: Appearance) -> SCNNode {
         var pos: [SCNVector3] = [], nor: [SCNVector3] = [], idx: [Int32] = []
         let across = 40, around = 10, radius = 1.15
-        for n in 0...L.params.fretCount {
-            let x = n == 0 ? L.xNut : L.fretX(n)
+        for n in 1...L.params.fretCount {
+            let x = L.fretX(n)
             let hw = L.taperHalfWidth(at: x) - 0.2
             let base = Int32(pos.count)
             for i in 0...across {
