@@ -111,6 +111,8 @@ struct NumberField: View {
 
     @State private var text = ""
     @FocusState private var focused: Bool
+    /// What typing last left the value at, to tell typing from a change made elsewhere (another project opened).
+    @State private var typed: Double?
 
     private static let style = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...3))
     private static func parse(_ t: String) -> Double? {
@@ -127,10 +129,15 @@ struct NumberField: View {
             TextField("", text: $text)
                 .focused($focused)
                 .onAppear(perform: tidy)
-                .onChange(of: value) { _ in if !focused { tidy() } }
+                .onChange(of: value) { v in
+                    // While the cursor is in the box, only a change made elsewhere rewrites it: keeping the old number
+                    // would put it back on Return.
+                    if !focused || v != typed { tidy() }
+                }
                 .onChange(of: text) { t in
                     guard focused, let v = Self.parse(t), v.isFinite, abs(v - value) > 1e-12 else { return }
                     value = v
+                    typed = value
                 }
                 .onChange(of: focused) { f in if !f { tidy() } }
                 .onSubmit {

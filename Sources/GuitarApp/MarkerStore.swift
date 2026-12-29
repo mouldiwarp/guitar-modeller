@@ -25,7 +25,9 @@ final class MarkerStore: ObservableObject {
     @Published var zoomToInlay = true
 
     private struct Key: Equatable {
-        var params: FretboardParameters, markers: MarkerSettings, dots: DotCutSettings, inlay: InlayCutSettings, stock: Double
+        var params: FretboardParameters, markers: MarkerSettings, dots: DotCutSettings, inlay: InlayCutSettings
+        /// What the marker files take from the board job: the machine, its limits, the Z zero and the blank.
+        var machine: Machine, zZero: CNCSettings.ZZero, stock: Double, safeZ: Double, rapidFeed: Double, maxSpindleRPM: Int
     }
     private var generatedKey: Key?
     private var gray: (bytes: [UInt8], w: Int, h: Int)?
@@ -38,7 +40,9 @@ final class MarkerStore: ObservableObject {
     }
 
     private func key(_ m: ModelStore, _ cnc: CNCSettings) -> Key {
-        Key(params: m.params, markers: m.markers, dots: dots, inlay: inlay, stock: cnc.stockThickness)
+        Key(params: m.params, markers: m.markers, dots: dots, inlay: inlay,
+            machine: cnc.machine, zZero: cnc.zZero, stock: cnc.stockThickness, safeZ: cnc.safeZ, rapidFeed: cnc.rapidFeed,
+            maxSpindleRPM: cnc.maxSpindleRPM)
     }
 
     // MARK: Image input
@@ -93,6 +97,13 @@ final class MarkerStore: ObservableObject {
         ]
         return candidates.compactMap { $0 }.lazy.compactMap { NSImage(contentsOf: $0) }.first
     }()
+
+    /// Sets the kind of markers. A 12th-fret inlay with nothing loaded starts from the bundled default design.
+    func choose(_ mode: MarkerMode) {
+        guard let model else { return }
+        model.markers.mode = mode
+        if mode.hasInlay, model.markers.inlay.artwork == nil, sourceImage == nil { useDefaultImage() }
+    }
 
     /// Traces the bundled default design at the size in the Fretboard Defaults, used when a 12th-fret inlay is chosen with no image.
     func useDefaultImage() {

@@ -228,7 +228,8 @@ struct ModelViewer: NSViewRepresentable {
         }
 
         func rebuild(mesh: IndexedMesh, layout L: FretboardLayout, slotted: Set<Int> = [], nut: [HardwarePart] = []) {
-            boardNode.geometry = Self.geometry(from: mesh, smoothTop: fit == nil, smoothBack: fit != nil)
+            boardNode.geometry = Self.geometry(from: mesh, smoothTop: fit == nil, smoothBack: fit != nil,
+                                               tint: fit == nil ? { Self.pocketTint(L, slotted, at: $0, facing: $1) } : nil)
             fretNode.childNodes.forEach { $0.removeFromParentNode() }
             dimNode.childNodes.forEach { $0.removeFromParentNode() }
             guard fit == nil else { return }
@@ -236,11 +237,24 @@ struct ModelViewer: NSViewRepresentable {
             addDimensions(L)
         }
 
+        /// Pockets are shown in their own colours, as plain brown on brown they are hard to see: pale for the markers,
+        /// nearly black for the fret slots. Nil for the rest of the board.
+        static func pocketTint(_ L: FretboardLayout, _ slotted: Set<Int>, at p: SIMD3<Double>, facing n: SIMD3<Double>) -> SIMD3<Float>? {
+            guard n.z > -0.2, p.x > L.notchDepth + 0.5 || abs(p.y) > L.notchHalfWidth(at: p.x) + 0.5,
+                  p.x < L.xNut - 0.5, abs(p.y) < L.outlineHalfWidth(at: p.x) - 0.5,
+                  p.z < L.topZ(x: p.x, y: p.y) - 0.1 else { return nil }
+            if slotted.contains(where: { abs(L.fretX($0) - p.x) < 0.8 }) { return SIMD3(0.05, 0.03, 0.02) }
+            return SIMD3(0.85, 0.80, 0.68)
+        }
+
         // MARK: Geometry
 
         /// Smooth normals on the curved top surface, flat normals everywhere else.
         static func geometry(from mesh: IndexedMesh, smoothTop: Bool = true, smoothBack: Bool = false,
-                             color: NSColor = NSColor(calibratedRed: 0.36, green: 0.20, blue: 0.12, alpha: 1)) -> SCNGeometry {
+                             color: NSColor = NSColor(calibratedRed: 0.36, green: 0.20, blue: 0.12, alpha: 1),
+                             tint: ((SIMD3<Double>, SIMD3<Double>) -> SIMD3<Float>?)? = nil) -> SCNGeometry {
+            var colours: [SIMD3<Float>] = []
+            let plain = color.usingColorSpace(.sRGB).map { SIMD3(Float($0.redComponent), Float($0.greenComponent), Float($0.blueComponent)) } ?? SIMD3(repeating: 1)
             var positions: [SCNVector3] = []
             var normals: [SCNVector3] = []
             var indices: [Int32] = []
@@ -261,6 +275,10 @@ struct ModelViewer: NSViewRepresentable {
                 let tri = mesh.triangles[i]
                 let t = mesh.triangle(i)
                 let flat = t.normal
+                if let tint {
+                    let c = tint((t.a + t.b + t.c) / 3, flat) ?? plain
+                    colours += [c, c, c]
+                }
                 for (k, v) in [tri.x, tri.y, tri.z].enumerated() {
                     positions.append(sv([t.a, t.b, t.c][k]))
                     let n: SIMD3<Double>
@@ -273,12 +291,20 @@ struct ModelViewer: NSViewRepresentable {
                     indices.append(Int32(positions.count - 1))
                 }
             }
+            var sources = [SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals)]
+            if tint != nil {
+                // Vertex colours are taken as linear light, the plain colour as sRGB.
+                let linear = colours.map { c in SIMD3<Float>(powf(c.x, 2.2), powf(c.y, 2.2), powf(c.z, 2.2)) }
+                sources.append(SCNGeometrySource(data: linear.withUnsafeBytes { Data($0) }, semantic: .color, vectorCount: linear.count,
+                                                 usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
+                                                 dataOffset: 0, dataStride: MemoryLayout<SIMD3<Float>>.stride))
+            }
             let g = SCNGeometry(
-                sources: [SCNGeometrySource(vertices: positions), SCNGeometrySource(normals: normals)],
+                sources: sources,
                 elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
             )
             let mat = SCNMaterial()
-            mat.diffuse.contents = color
+            mat.diffuse.contents = tint == nil ? color : NSColor.white
             mat.specular.contents = NSColor(white: 0.35, alpha: 1)
             mat.shininess = 0.35
             mat.lightingModel = .blinn

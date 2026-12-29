@@ -120,6 +120,8 @@ struct ViewerPanel: View {
 
 struct SetupPanel: View {
     @EnvironmentObject var store: ModelStore
+    @EnvironmentObject var tp: ToolpathStore
+    @EnvironmentObject var mk: MarkerStore
 
     var body: some View {
         ScrollView {
@@ -185,9 +187,35 @@ struct SetupPanel: View {
                     NumberField(title: "Cutout corner radius", value: $store.params.cutoutCornerRadius)
                 }
 
-                if !store.errors.isEmpty {
+                SectionLabel("Fret slots").padding(.top, 4)
+                LampCheck(text: "Slots cut in the board", on: $tp.settings.fretSlots.enabled)
+                if tp.settings.fretSlots.enabled {
+                    NumberField(title: "Slot width", value: $tp.settings.fretSlots.kerf)
+                    NumberField(title: "Fret tang depth", value: $tp.settings.fretSlots.tangDepth)
+                    NumberField(title: "Sanding allowance", value: $tp.settings.fretSlots.sandingAllowance)
+                    NumberField(title: "Stop from board edge", value: $tp.settings.fretSlots.edgeStop)
+                    Text(String(format: "Slots %.2f mm deep below the surface, following the radius.", tp.settings.fretSlots.depth))
+                        .font(Theme.heading(10.5)).foregroundStyle(Theme.dim)
+                }
+
+                SectionLabel("Fret markers").padding(.top, 4)
+                VStack(spacing: 4) {
+                    ForEach([[MarkerMode.none, .dots], [.dotsAndInlay, .inlayOnly]], id: \.self) { row in
+                        HStack(spacing: 4) {
+                            ForEach(row) { m in
+                                LatchButton(title: m.title.uppercased(), on: store.markers.mode == m) { mk.choose(m) }
+                            }
+                        }
+                    }
+                }
+                Text("Sizes, frets and the inlay's image are in the Markers tab.")
+                    .font(Theme.heading(10.5)).foregroundStyle(Theme.dim)
+
+                let slotErrors = store.errors.isEmpty ? FretSlotToolpath.validate(tp.settings.fretSlots, params: store.params) : []
+                let problems = store.errors + slotErrors + (store.markers.mode == .none ? [] : store.markerErrors.map { "Markers left off the board: " + $0 })
+                if !problems.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(store.errors, id: \.self) { err in
+                        ForEach(problems, id: \.self) { err in
                             HStack(alignment: .top, spacing: 6) {
                                 LedDot(on: true, color: Theme.danger, size: 6).padding(.top, 3)
                                 Text(err).font(Theme.heading(10.5)).foregroundStyle(Theme.danger)

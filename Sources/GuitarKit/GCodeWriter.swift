@@ -52,7 +52,10 @@ public enum GCodeWriter {
         func rapidZ() -> String { grbl ? "G0 Z" + n(s.safeZ + zo) : String(format: "G0 Z%@ F%@", n(s.safeZ + zo), n(s.rapidFeed)) }
         out.append(rapidZ())
 
-        var cur: SIMD3<Double>? = SIMD3(0, 0, s.safeZ)
+        // The machine can be parked anywhere when the file starts, so the first move says both X and Y, even where the
+        // toolpath's own start is already on that line (a dot on the centre line is at Y0). It is made at the safe height.
+        var cur = SIMD3(0, 0, s.safeZ)
+        var placed = false
         var feed = grbl ? -1 : s.rapidFeed
         var op: CutOperation?
         for m in t.moves {
@@ -61,10 +64,16 @@ public enum GCodeWriter {
                 out.append("")
                 out.append(cmt("---- \(m.op.title.uppercased()) ----"))
             }
+            if !placed && (m.kind == .cut || m.to.z < s.safeZ - 5e-4) {
+                out.append("G0 X" + n(t.start.x) + " Y" + n(t.start.y) + (grbl ? "" : " F" + n(s.rapidFeed)))
+                cur = SIMD3(t.start.x, t.start.y, s.safeZ)
+                placed = true
+            }
             var line = m.kind == .rapid ? "G0" : "G1"
-            if cur == nil || abs(m.to.x - cur!.x) > 5e-4 { line += " X" + n(m.to.x) }
-            if cur == nil || abs(m.to.y - cur!.y) > 5e-4 { line += " Y" + n(m.to.y) }
-            if cur == nil || abs(m.to.z - cur!.z) > 5e-4 { line += " Z" + n(m.to.z + zo) }
+            if !placed || abs(m.to.x - cur.x) > 5e-4 { line += " X" + n(m.to.x) }
+            if !placed || abs(m.to.y - cur.y) > 5e-4 { line += " Y" + n(m.to.y) }
+            if abs(m.to.z - cur.z) > 5e-4 { line += " Z" + n(m.to.z + zo) }
+            placed = true
             if line.count <= 2 { continue }                 // no movement
             if grbl {
                 // GRBL rapids run at the machine's configured maximum, so F is only for cutting moves.

@@ -43,7 +43,8 @@ A full illustrated walk-through is in [`docs/Guitar-Modeller-User-Guide.pdf`](do
 - **G-code** (two separate files):
   - *Dots* – the 6 mm cutter, peck-drilled (or spiralled out if a dot is wider than the cutter), using the board job's origin (X0 heel edge, Y0 centre line, Z0 top of the blank, blank thickness from the Toolpath tab). Run it after surfacing, while the board is still held by its tabs.
   - *Inlay* – a separate fine cutter (default 0.9 mm, 9 mm flutes). Zero on the board origin or on the **centre of the inlay** (Z0 = board surface there). Offset loops cut inside out on 0.3 mm layers; every entry ramps in along the path at 2° (for at most two laps, steeper on a short loop; a loop smaller than the cutter is plunged at the plunge feed, as ramping inside the cutter's own footprint only makes a stream of tiny moves that stutters GRBL), the first loop after each entry runs at a reduced slot feed, and each layer ends with a light 0.05 mm finishing pass on the walls. Parts of the design narrower than the cutter are reported and shown in red.
-- **3D playback:** after GENERATE, switch the preview from PLAN to **3D DOTS** or **3D INLAY** to play either job on the board with a moving cutter and live X/Y/Z/feed readout (same controls as the Toolpath tab). 3D Inlay frames the 12th fret; readouts are in the job's own coordinates, so they match the file even with the inlay-centre zero.
+- **3D BOARD** shows the board with its markers and fret slots as you change them, with no toolpath needed. The kind of markers and the fret slots can also be chosen in the Fretboard Designer.
+- **3D playback:** after GENERATE, switch the preview from PLAN to **CUT DOTS** or **CUT INLAY** to play either job on the board with a moving cutter and live X/Y/Z/feed readout (same controls as the Toolpath tab). Cut Inlay frames the 12th fret; readouts are in the job's own coordinates, so they match the file even with the inlay-centre zero.
 - **Checks:** pockets must stay 2 mm from the board edge and from each other. For the inlay this is measured on what the inlay cutter actually removes, so sharp tips it can't reach don't count. If a change makes the markers uncuttable, the reason is shown under GENERATE.
 - **Keeping G-code current:** changing the markers, the image or a job setting after generating marks the G-code out of date and shows an **UPDATE G-CODE** prompt. Exporting out-of-date G-code asks first (Update / Export Old G-code / Cancel).
 - Air-cut first with Z raised, then try scrap hardwood.
@@ -152,7 +153,7 @@ Requires macOS 13+ and a Swift 5.9+ toolchain (Command Line Tools are enough).
 
 ```sh
 xcrun notarytool store-credentials "gm-notary" --apple-id YOU@EXAMPLE.COM --team-id TEAMID --password APP-SPECIFIC-PASSWORD   # once
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.guitarmodeller ./scripts/release.sh 3.1.0
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.guitarmodeller ./scripts/release.sh 3.1.1
 ```
 
 Instead of a keychain profile, notarization can use an App Store Connect API key: set `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`.

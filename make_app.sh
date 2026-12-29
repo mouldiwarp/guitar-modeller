@@ -9,7 +9,7 @@ DEST="${1:-$HOME/Applications}"
 # the bundle identifier. With none of these set it makes an ad-hoc signed, single-architecture local build.
 SIGN="${SIGN_IDENTITY:--}"
 BUNDLE_ID="${BUNDLE_ID:-local.guitar.modeller}"
-VERSION="${VERSION:-3.1.0}"
+VERSION="${VERSION:-3.1.1}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 APP="$DEST/Guitar Modeller.app"
 
@@ -21,7 +21,7 @@ BIN="$(swift build -c release "${ARCH_FLAGS[@]}" --show-bin-path)/GuitarApp"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/GuitarApp"
-[ -f Resources/AppIcon.icns ] || swift tools/make_icon.swift && iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns
+[ -f Resources/AppIcon.icns ] || { swift tools/make_icon.swift && iconutil -c icns Resources/AppIcon.iconset -o Resources/AppIcon.icns; }
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Assets/atmosphere-bar.jpg "$APP/Contents/Resources/"
 cp Assets/default-inlay.png "$APP/Contents/Resources/"

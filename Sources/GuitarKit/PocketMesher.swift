@@ -148,6 +148,8 @@ extension MeshBuilder {
     static func refine(_ tris: inout [SIMD3<Int32>], _ w: inout Welder, maxLen: Double, z: (Double, Double) -> Double) {
         var skip = Set<UInt64>()
         for _ in 0..<60 {
+            // Long thin triangles would be split over and over into more thin ones, so they are evened out first.
+            flip(&tris, w)
             var map: [UInt64: Int] = [:]
             for (i, t) in tris.enumerated() {
                 for (a, b) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] { map[IndexedMesh.key(a, b)] = i }
@@ -176,6 +178,46 @@ extension MeshBuilder {
                 tris[ti] = SIMD3(a, m, c); tris.append(SIMD3(m, b, c))
                 tris[tj] = SIMD3(b, m, d); tris.append(SIMD3(m, a, d))
             }
+        }
+    }
+
+    /// Turns the shared edge of two neighbouring triangles where that makes them less thin (Delaunay in plan). The
+    /// outside edges of the set stay as they are, and so do the points.
+    static func flip(_ tris: inout [SIMD3<Int32>], _ w: Welder) {
+        func p(_ v: Int32) -> SIMD2<Double> { let q = w.vertices[Int(v)]; return SIMD2(q.x, q.y) }
+        func cross(_ a: SIMD2<Double>, _ b: SIMD2<Double>, _ c: SIMD2<Double>) -> Double {
+            (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+        }
+        var owner: [UInt64: Int] = [:]
+        owner.reserveCapacity(tris.count * 3)
+        var todo: [(Int32, Int32)] = []
+        for (i, t) in tris.enumerated() {
+            for (a, b) in [(t.x, t.y), (t.y, t.z), (t.z, t.x)] { owner[IndexedMesh.key(a, b)] = i; if a < b { todo.append((a, b)) } }
+        }
+        // Each turn makes the set strictly better, so it ends; the limit is only for rounding.
+        var left = tris.count * 40 + 1000
+        while let (a, b) = todo.popLast(), left > 0 {
+            left -= 1
+            guard let i = owner[IndexedMesh.key(a, b)], let j = owner[IndexedMesh.key(b, a)], i != j else { continue }
+            let c = other(tris[i], a, b), d = other(tris[j], a, b)
+            // An edge already between the far corners (a fold) must not be made twice.
+            guard c != d, owner[IndexedMesh.key(c, d)] == nil, owner[IndexedMesh.key(d, c)] == nil else { continue }
+            let pa = p(a), pb = p(b), pc = p(c), pd = p(d)
+            // Both new triangles, (a, d, c) and (d, b, c), must face the way the old ones did.
+            let least = 1e-7
+            guard cross(pa, pd, pc) > least, cross(pd, pb, pc) > least else { continue }
+            // d inside the circle through a, b, c. The two old triangles may be slivers, so angles are compared instead of
+            // solving for the circle: the angles at c and d add to more than half a turn.
+            let ca = pa - pc, cb = pb - pc, da = pa - pd, db = pb - pd
+            let cosC = simd_dot(ca, cb), cosD = simd_dot(da, db)
+            let sinC = ca.x * cb.y - ca.y * cb.x, sinD = db.x * da.y - db.y * da.x
+            let scale = simd_length(ca) * simd_length(cb) * simd_length(da) * simd_length(db)
+            guard sinC * cosD + cosC * sinD < -1e-9 * scale else { continue }
+            owner[IndexedMesh.key(a, b)] = nil; owner[IndexedMesh.key(b, a)] = nil
+            tris[i] = SIMD3(a, d, c); tris[j] = SIMD3(d, b, c)
+            for (u, v) in [(a, d), (d, c), (c, a)] { owner[IndexedMesh.key(u, v)] = i }
+            for (u, v) in [(d, b), (b, c), (c, d)] { owner[IndexedMesh.key(u, v)] = j }
+            todo += [(a, d), (d, b), (b, c), (c, a)]
         }
     }
 

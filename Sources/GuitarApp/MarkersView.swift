@@ -15,7 +15,7 @@ struct MarkersView: View {
 
     private func available(_ m: MarkerPreviewMode) -> Bool {
         switch m {
-        case .plan: return true
+        case .plan, .board3D: return true
         case .dots3D: return mk.dotsPlayer != nil
         case .inlay3D: return mk.inlayPlayer != nil
         }
@@ -67,7 +67,7 @@ struct MarkersView: View {
                             .opacity(available(m) ? 1 : 0.4)
                     }
                     Spacer()
-                    if shown != .plan, mk.isStale(store, cnc: tp.settings) {
+                    if shown == .dots3D || shown == .inlay3D, mk.isStale(store, cnc: tp.settings) {
                         Text("OUT OF DATE: GENERATE AGAIN").font(Theme.caption(10)).tracking(1).foregroundStyle(Theme.warn)
                     }
                 }
@@ -75,6 +75,8 @@ struct MarkersView: View {
                 switch shown {
                 case .plan:
                     planView
+                case .board3D:
+                    MarkerBoardView(preset: $preset, presetToken: $presetToken)
                 case .dots3D:
                     if let pl = mk.dotsPlayer, let j = mk.dotsJob {
                         MarkerPlaybackView(player: pl, focus: nil, hudOffset: j.displayShift,
@@ -90,10 +92,6 @@ struct MarkersView: View {
             MarkerJobsPanel().frame(width: 330)
         }
         .padding(10)
-        .onChange(of: store.markers.mode) { m in
-            // A 12th-fret inlay with nothing loaded starts from the bundled default design.
-            if m.hasInlay, store.markers.inlay.artwork == nil, mk.sourceImage == nil { mk.useDefaultImage() }
-        }
         .onAppear {
             mk.model = store
             let a = CommandLine.arguments
@@ -116,13 +114,36 @@ struct MarkersView: View {
 }
 
 enum MarkerPreviewMode: Int, CaseIterable, Identifiable {
-    case plan, dots3D, inlay3D
+    /// `board3D` is the board as designed and is always there; the other two play the cutting jobs.
+    case plan, board3D, dots3D, inlay3D
     var id: Int { rawValue }
     var title: String {
         switch self {
         case .plan: return "PLAN"
-        case .dots3D: return "3D DOTS"
-        case .inlay3D: return "3D INLAY"
+        case .board3D: return "3D BOARD"
+        case .dots3D: return "CUT DOTS"
+        case .inlay3D: return "CUT INLAY"
+        }
+    }
+}
+
+/// The board as designed, with its markers and fret slots, following every change. It needs no toolpath.
+struct MarkerBoardView: View {
+    @Binding var preset: ViewPreset
+    @Binding var presetToken: Int
+    @State private var picks: [SIMD3<Double>] = []
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ViewerPanel(preset: $preset, presetToken: $presetToken, picks: $picks, showFrets: true, showDimensions: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 4) {
+                ForEach(ViewPreset.allCases) { p in
+                    LatchButton(title: p.title.uppercased(), on: p == preset) { preset = p; presetToken += 1 }.frame(width: 66)
+                }
+                Spacer()
+            }
+            .padding(.top, 8)
         }
     }
 }
@@ -193,12 +214,12 @@ struct MarkerSetupPanel: View {
                 VStack(spacing: 4) {
                     HStack(spacing: 4) {
                         ForEach([MarkerMode.none, .dots]) { mode in
-                            LatchButton(title: mode.title.uppercased(), on: store.markers.mode == mode) { store.markers.mode = mode }
+                            LatchButton(title: mode.title.uppercased(), on: store.markers.mode == mode) { mk.choose(mode) }
                         }
                     }
                     HStack(spacing: 4) {
                         ForEach([MarkerMode.dotsAndInlay, .inlayOnly]) { mode in
-                            LatchButton(title: mode.title.uppercased(), on: store.markers.mode == mode) { store.markers.mode = mode }
+                            LatchButton(title: mode.title.uppercased(), on: store.markers.mode == mode) { mk.choose(mode) }
                         }
                     }
                 }
