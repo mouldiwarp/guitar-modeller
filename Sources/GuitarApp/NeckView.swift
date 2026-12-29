@@ -239,7 +239,7 @@ struct NeckSetupPanel: View {
                 NumberField(title: "Shoulder under board edge", value: $project.neck.shoulder)
 
                 SectionLabel("Heel").padding(.top, 4)
-                LampStepper(title: "Body joins at fret", value: $project.neck.bodyJoinFret, range: 2...max(2, store.params.fretCount))
+                LampStepper(title: "Body joins at fret", value: Binding(get: { project.neck.bodyJoinFret }, set: { project.setBodyJoinFret($0) }), range: 2...max(2, store.params.fretCount))
                 if project.body.shape == nil {
                     Text(String(format: "Flat for %.1f mm from the end, to halfway between the %@ and %@ frets. Nothing is carved there, so you can shape it by hand to suit the body.",
                                 NeckModel.heelFlatEnd(board: store.layout, neck: project.neck),
@@ -251,8 +251,8 @@ struct NeckSetupPanel: View {
                 HeelCurveControl(value: $project.neck.heelCurve)
                 if project.body.shape != nil {
                     NumberField(title: "Heel clearance past body edge", value: $project.neck.heelBodyClearance)
-                    Text(String(format: "Heel follows the body's edge + %g mm: full depth to there on each line along the neck, then the curve. The join fret still sets the automatic pocket length (%.1f mm).",
-                                project.neck.heelBodyClearance, NeckModel.heelFlatEnd(board: store.layout, neck: project.neck)))
+                    Text(String(format: "Heel follows the body's edge + %g mm: full depth to there on each line along the neck, then the curve. Changing the join fret slides the body along the neck so its edge is at that fret.",
+                                project.neck.heelBodyClearance))
                         .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
 

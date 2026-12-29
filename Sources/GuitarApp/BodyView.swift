@@ -266,6 +266,17 @@ final class BodyEditor: ObservableObject {
     @Published var views: [Mode: ViewState] = [.photo: .init(), .outline: .init()]
     /// The outline canvas's content box (mm), fixed when fitted so the view doesn't move while points are dragged.
     @Published var fitBounds: (min: BP, max: BP)?
+    // Measuring between two points on the photo (pixels) or the outline (mm).
+    @Published var measuring = false
+    @Published var measure: [Mode: [BP]] = [:]
+    /// The measuring point the pointer is over or dragging, drawn brighter.
+    @Published var measureHot: Int?
+    /// The real distance between the two points, typed in to set the scale (0 = none yet).
+    @Published var knownLength = 0.0
+    /// The photo's scale once set from a known distance; nil scales it from the board's width at the last fret.
+    @Published private(set) var knownScale: Double?
+    /// The outline that was last scaled together with the photo.
+    private var scaledID: UUID?
     /// Bumped to frame the 3D view again (FIT).
     @Published var modelFitToken = 0
     /// Points clicked on the 3D body to measure between.
@@ -275,11 +286,12 @@ final class BodyEditor: ObservableObject {
     /// Pointer position over the canvas (nil when not over it), for wheel zoom and keys.
     var hover: CGPoint?
 
-    enum Drag { case point(Int), group(CGPoint, [Int: BP]), box(CGPoint, Set<Int>), pan(CGPoint), pickup(Pickup.Slot, CGPoint, Double), bevelMove(CGPoint, BP), bevelTurn(BP, Double), ignore }
+    enum Drag { case point(Int), group(CGPoint, [Int: BP]), box(CGPoint, Set<Int>), pan(CGPoint), pickup(Pickup.Slot, CGPoint, Double), bevelMove(CGPoint, BP), bevelTurn(BP, Double), belly(Carve.Grip, CGPoint, Carve), access(Carve.Grip, CGPoint, AccessField), measure(Int, CGSize), ignore }
     var drag: Drag?
 
-    // Undo: (shape id, points before the change)
-    private var undoStack: [(UUID, [BP])] = []
+    /// The outline before a change; `scale` is set when the photo's scale changed with it.
+    private struct UndoStep { var id: UUID, points: [BP], scale: Double??, measure: [BP]? = nil, slide = 0.0 }
+    private var undoStack: [UndoStep] = []
     var canUndo: Bool { !undoStack.isEmpty }
     weak var project: ProjectController?
 
@@ -318,6 +330,7 @@ final class BodyEditor: ObservableObject {
             photo = ph
             original = ph.cg; cut = nil; isPlan = url.pathExtension.lowercased() == "pdf"   // plans are left as drawn
             rotation = 0; levelling = true; levelPoints = []; levelled = false
+            forgetScale()
             bass = nil; treble = nil; centre = nil; seed = nil; mask = nil; maskImage = nil; bodyCentre = nil
             step = .level; message = nil; tracedID = nil; traceCutout = true
             views[.photo] = .init()
@@ -355,6 +368,7 @@ final class BodyEditor: ObservableObject {
         busy = false
         bass = nil; treble = nil; centre = nil; seed = nil; mask = nil; maskImage = nil; bodyCentre = nil
         rotation = 0; levelling = photo != nil; levelPoints = []; levelled = false
+        forgetScale()
         step = .level; message = nil; tracedID = nil; traceCutout = true
         views[.photo] = .init()
         if photo != nil { mode = .photo; render() }
@@ -386,6 +400,7 @@ final class BodyEditor: ObservableObject {
         rotateTask?.cancel()
         photo = nil; bass = nil; treble = nil; centre = nil; seed = nil; mask = nil; maskImage = nil; bodyCentre = nil
         original = nil; cut = nil; rotation = 0; levelling = false; levelPoints = []; levelled = false
+        forgetScale()
         step = .level; tracedID = nil
         if mode == .photo { mode = .outline }
     }
@@ -547,6 +562,7 @@ final class BodyEditor: ObservableObject {
             if old != r {
                 bass = bass.map(move); treble = treble.map(move); centre = centre.map(move)
                 levelPoints = levelPoints.map(move)
+                measure[.photo] = measure[.photo]?.map(move)
                 if let s = seed {
                     let q = move(BP(Double(s.x), Double(s.y)))
                     seed = SIMD2(min(turned.width - 1, max(0, Int(q.x))), min(turned.height - 1, max(0, Int(q.y))))
@@ -561,15 +577,81 @@ final class BodyEditor: ObservableObject {
     // MARK: Undo
 
     func pushUndo(_ shape: BodyShape) {
-        undoStack.append((shape.id, shape.points))
+        push(UndoStep(id: shape.id, points: shape.points, scale: nil))
+    }
+
+    private func push(_ step: UndoStep) {
+        var step = step
+        step.slide = project?.bodySlide ?? 0
+        undoStack.append(step)
         if undoStack.count > 200 { undoStack.removeFirst() }
     }
 
     func undo() {
         guard let project, let shape = project.body.shape else { return }
-        while let (id, pts) = undoStack.popLast() {
-            if id == shape.id { project.body.shape?.points = pts; selected = nil; return }
+        while let step = undoStack.popLast() {
+            guard step.id == shape.id else { continue }
+            // The body may have been slid to another join fret since: that isn't undone here.
+            let slid = BP(project.bodySlide - step.slide, 0)
+            project.body.shape?.points = step.points.map { $0 + slid }
+            if let scale = step.scale { knownScale = scale; measure[.outline] = step.measure?.map { $0 + slid } }
+            selected = nil
+            return
         }
+    }
+
+    // MARK: Measure and scale
+
+    /// `ProjectController.bodySlide` when the photo came in: it has been slid by the difference since.
+    private var slideAtPhoto = 0.0
+    var photoSlide: Double { (project?.bodySlide ?? 0) - slideAtPhoto }
+
+    private var measureSlide = 0.0
+    /// Keeps the points measured on the outline with the body as it slides.
+    func slideMeasure(to new: Double) {
+        measure[.outline] = measure[.outline]?.map { $0 + BP(new - measureSlide, 0) }
+        measureSlide = new
+    }
+
+    private func forgetScale() { slideAtPhoto = project?.bodySlide ?? 0; knownScale = nil; scaledID = nil; measure[.photo] = nil; knownLength = 0 }
+
+    func toggleMeasuring() {
+        measuring.toggle()
+        if measuring { cancelLevelling(); boxMode = false; selection = [] }
+        measure = [:]; knownLength = 0; measureHot = nil
+    }
+
+    /// The measuring point near enough to `q` to take hold of.
+    func measurePoint(near q: CGPoint, xf: CanvasXf) -> Int? {
+        let d = (measure[mode] ?? []).map { hypot(xf.v($0).x - q.x, xf.v($0).y - q.y) }
+        guard let i = d.indices.min(by: { d[$0] < d[$1] }), d[i] < 22 else { return nil }
+        return i
+    }
+
+    /// A click while measuring places the first point, then the second. After that the points are only dragged, so a
+    /// stray click can't lose them; NEW MEASUREMENT starts again.
+    func addMeasurePoint(_ p: BP) {
+        let now = measure[mode] ?? []
+        if now.count < 2 { measure[mode] = now + [p] }
+    }
+
+    /// Sets the photo's scale (nil: from the board's width again), `old` being its scale now and `new` the one it will
+    /// have. An outline traced from the photo is scaled with it, about the last fret on the centre line, which is where
+    /// the photo is held, so the two stay together.
+    func setPhotoScale(_ known: Double?, old: Double, new: Double, xLastFret: Double, outlineToo: Bool = false) {
+        guard old > 0, new > 0, new.isFinite else { return }
+        if let shape = project?.body.shape, outlineToo || shape.id == tracedID || shape.id == scaledID {
+            scaledID = shape.id
+            scaleOutline(shape, by: new / old, xLastFret: xLastFret, undoScale: .some(knownScale))
+        }
+        knownScale = known
+    }
+
+    func scaleOutline(_ shape: BodyShape, by k: Double, xLastFret: Double, undoScale: Double?? = nil) {
+        push(UndoStep(id: shape.id, points: shape.points, scale: undoScale, measure: measure[.outline]))
+        project?.body.shape?.points = BodyGeometry.scaled(shape.points, by: k, about: BP(xLastFret, 0))
+        measure[.outline] = measure[.outline].map { BodyGeometry.scaled($0, by: k, about: BP(xLastFret, 0)) }
+        fitBounds = nil
     }
 
     func deletePoint(_ i: Int) { deletePoints([i]) }
@@ -671,6 +753,7 @@ final class BodyEditor: ObservableObject {
             if (e.keyCode == 51 || e.keyCode == 117), mode == .outline, !selection.isEmpty, flags.isDisjoint(with: [.command, .option, .control]) {
                 deletePoints(selection); return true
             }
+            if e.keyCode == 53, measuring { toggleMeasuring(); return true }
             if e.keyCode == 53, mode == .outline, !selection.isEmpty { selection = []; return true }
             if e.charactersIgnoringModifiers?.lowercased() == "a", flags == .command, mode == .outline {
                 selectAll(); return true
@@ -686,6 +769,24 @@ final class BodyEditor: ObservableObject {
 }
 
 extension NSCursor {
+    /// A fine crosshair with an open centre, so what is being measured shows through.
+    static let measureCross: NSCursor = {
+        let side: CGFloat = 41, c = side / 2
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { _ in
+            let lines = NSBezierPath()
+            for (dx, dy) in [(1.0, 0.0), (-1, 0), (0, 1), (0, -1)] {
+                lines.move(to: NSPoint(x: c + dx * 4, y: c + dy * 4))
+                lines.line(to: NSPoint(x: c + dx * 19, y: c + dy * 19))
+            }
+            NSColor.black.withAlphaComponent(0.8).setStroke(); lines.lineWidth = 3; lines.stroke()
+            NSColor.white.setStroke(); lines.lineWidth = 1; lines.stroke()
+            NSColor(srgbRed: 1, green: 0.16, blue: 0.12, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: c - 1, y: c - 1, width: 2, height: 2)).fill()
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: c, y: c))
+    }()
+
     /// A red-dot gun sight: a fine ring and four ticks round a small dot that marks the exact point clicked.
     static let redDot: NSCursor = {
         let side: CGFloat = 33, c = side / 2
@@ -737,7 +838,9 @@ struct BodyView: View {
                 editor.loadPhoto(URL(fileURLWithPath: CommandLine.arguments[i + 1]))
             }
             editor.installMonitor()
+            editor.slideMeasure(to: project.bodySlide)
         }
+        .onChange(of: project.bodySlide) { editor.slideMeasure(to: $0) }
     }
 
     private var bottomBar: some View {
@@ -756,13 +859,18 @@ struct BodyView: View {
             }
             LatchButton(title: "FIT", on: false, tint: Theme.haze) { editor.resetView() }.frame(width: 50)
                 .help("Zoom to fit")
+            LatchButton(title: "MEASURE", on: editor.measuring && editor.mode != .model) { editor.toggleMeasuring() }.frame(width: 76)
+                .disabled(editor.mode == .model)
+                .opacity(editor.mode == .model ? 0.45 : 1)
+                .help("Measure between two points on the photo or the outline, and set the scale from a distance you know. In 3D, just click two points.")
             Rectangle().fill(Theme.gold.opacity(0.25)).frame(width: 1, height: 20)
             LatchButton(title: "NECK", on: project.body.showNeck, tint: Theme.haze) { project.body.showNeck.toggle() }.frame(width: 56)
                 .help("Show the board, the pocket and the centre line over the body")
             LatchButton(title: "UNDER-PHOTO", on: showPhoto && editor.photo != nil, tint: Theme.haze) { showPhoto.toggle() }.frame(width: 96)
                 .disabled(editor.photo == nil)
                 .help("Show the photo faintly under the outline (this session only; photos are never saved)")
-            Text(editor.mode == .outline ? "Drag points, pickups and the forearm line · ⇧-drag a box to pick several · double-click the curve to add · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
+            Text(editor.measuring && editor.mode != .model ? "Click two points, then drag either to adjust it (⇧ for no snapping) · zoom in for accuracy · scroll to zoom · Esc to finish"
+                 : editor.mode == .outline ? "Drag points, pickups and the carves' lines · ⇧-drag a box to pick several · double-click the curve to add · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
                  : editor.mode == .model ? "Drag to orbit · ⌘-scroll or pinch to zoom · click two points to measure · FIT to reset"
                                          : "Click to place the current point · drag to pan · scroll to zoom")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
@@ -781,7 +889,7 @@ struct BodyView: View {
     enum ExportKind: String { case stl, svg, dxf }
 
     private func planLines(_ shape: BodyShape) -> [BodyShape.PlanLine] {
-        shape.planLines(board: layout, bassSide: BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY))
+        shape.planLines(board: layout, fit: project.pocket.fit, bassSide: BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY))
     }
 
     private func export(_ kind: ExportKind) {
@@ -910,8 +1018,11 @@ extension Body3DView {
         let side = BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY)
         let z = back ? -shape.thickness - 0.3 : 0.3
         var out: [(SIMD3<Double>, SIMD3<Double>)] = back ? [] : [(SIMD3(x, -span / 2, z), SIMD3(x, span / 2, z))]
-        let fields = shape.carveFields(outline: BodyGeometry.counterClockwise(shape.outline()), bassSide: side)
+        let fields = shape.carveFields(board: store.layout, fit: project.pocket.fit, outline: BodyGeometry.counterClockwise(shape.outline()), bassSide: side)
         if !back, let f = fields.top { out.append((SIMD3(f.line.0.x, f.line.0.y, z), SIMD3(f.line.1.x, f.line.1.y, z))) }
+        if !back, let line = fields.access?.boundary() {
+            for (a, b) in zip(line, line.dropFirst()) { out.append((SIMD3(a.x, a.y, z), SIMD3(b.x, b.y, z))) }
+        }
         if back, let line = fields.back?.boundary() {
             // Dashed, so it reads as a guide rather than an edge.
             for i in stride(from: 0, to: line.count - 1, by: 2) {
@@ -966,12 +1077,14 @@ struct BodyPanel: View {
 
     private var layout: FretboardLayout { store.layout }
     private var boardWidth: Double { store.params.lastFretWidth }
+    /// Where the photo's last fret goes: the board's, plus however far the body has been slid to its join fret.
+    private var photoX: Double { layout.xLastFret + editor.photoSlide }
     private var bassSide: Double { BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY) }
     private var pocketLength: Double { NeckPocketToolpath.length(board: layout, neck: project.neck, project.pocket, body: project.body.shape) }
 
     private var placement: Result<BodyTrace.Placement, Error>? {
         guard let r = editor.reference() else { return nil }
-        return Result { try BodyTrace.placement(r, boardWidth: boardWidth, xLastFret: layout.xLastFret, bassSide: bassSide) }
+        return Result { try BodyTrace.placement(r, boardWidth: boardWidth, xLastFret: photoX, bassSide: bassSide, mmPerPixel: editor.knownScale) }
     }
 
     var body: some View {
@@ -993,7 +1106,7 @@ struct BodyPanel: View {
     private var photoSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Photo")
-            Text("Photograph the body from straight above with the neck or fretboard on it. The picture is scaled from the board's width at the last fret (\(fmt(boardWidth)) mm, from the Fretboard Designer). Photos are kept for this session only, never saved.")
+            Text("Photograph the body from straight above with the neck or fretboard on it. The picture is scaled from the board's width at the last fret (\(fmt(boardWidth)) mm, from the Fretboard Designer). If the neck in the photo is a different width, press MEASURE and set the scale from a distance you know. Photos are kept for this session only, never saved.")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
                 LatchButton(title: "IMPORT PHOTO…", on: false, height: 24) { editor.importPhoto() }
@@ -1113,6 +1226,22 @@ struct BodyPanel: View {
                     Spacer()
                     LedReadout(text: String(format: "%.4f mm/px", pl.mmPerPixel), color: Theme.haze, size: 10.5)
                 }
+                HStack(spacing: 8) {
+                    FieldCaption(editor.knownScale == nil ? "From the board width" : "From a known distance")
+                    Spacer()
+                    if editor.knownScale != nil {
+                        LatchButton(title: "USE BOARD WIDTH", on: false, height: 20) { scaleFromBoard(pl) }.frame(width: 120)
+                            .help("Go back to scaling the photo from the board's width at the last fret. The outline traced from it is scaled too.")
+                    }
+                }
+                if editor.knownScale != nil, let r = editor.reference() {
+                    HStack {
+                        FieldCaption("Neck in the photo")
+                        Spacer()
+                        LedReadout(text: String(format: "%.1f mm at last fret", pl.boardWidth(r)), color: Theme.haze, size: 10.5)
+                    }
+                    .help("How wide the photographed board is at the last fret at this scale. It can differ from the board you are designing.")
+                }
                 if let ph = editor.photo {
                     HStack {
                         FieldCaption("Picture covers")
@@ -1128,6 +1257,12 @@ struct BodyPanel: View {
                 EmptyView()
             }
         }
+    }
+
+    private func scaleFromBoard(_ now: BodyTrace.Placement) {
+        guard let r = editor.reference(),
+              let pl = try? BodyTrace.placement(r, boardWidth: boardWidth, xLastFret: photoX, bassSide: bassSide) else { return }
+        editor.setPhotoScale(nil, old: now.mmPerPixel, new: pl.mmPerPixel, xLastFret: photoX)
     }
 
     // MARK: Trace
@@ -1175,7 +1310,7 @@ struct BodyPanel: View {
     private func trace() {
         guard case .success(let pl) = placement, let mask = editor.mask, let ph = editor.photo else { return }
         let w = ph.width, h = ph.height, n = editor.controlPoints
-        let half = boardWidth / 2
+        let half = (editor.reference().map(pl.boardWidth) ?? boardWidth) / 2   // the neck in the photo, to cut it off the outline
         editor.busy = true
         Task {
             let result = await Task.detached(priority: .userInitiated) { () -> Result<[BP], Error> in
@@ -1256,6 +1391,17 @@ struct BodyPanel: View {
     @ViewBuilder private func neckEdgeRows(_ shape: BodyShape) -> some View {
         if let centre = shape.neckEdgeX, let edge = shape.neckEdge(halfWidth: pocketHalfWidth(at: centre)) {
             let len = pocketLength
+            LampStepper(title: "Body joins at fret", value: Binding(get: { project.neck.bodyJoinFret }, set: { project.setBodyJoinFret($0) }),
+                        range: 2...max(2, store.params.fretCount))
+                .help("Slides the body and its photo along the neck so the body's edge is at this fret. The strings, saddle line and pickups stay with the neck. The same setting as in the Neck Designer.")
+            if let x = shape.joinX(board: layout, fit: project.pocket.fit), abs(x - layout.fretX(project.neck.bodyJoinFret)) > 0.3 {
+                HStack(spacing: 8) {
+                    Text(String(format: "The body's edge is at fret %.1f now.", layout.fret(at: x)))
+                        .font(.system(size: 10.5)).foregroundStyle(Theme.dim)
+                    Spacer(minLength: 0)
+                    LatchButton(title: "MOVE TO FRET \(project.neck.bodyJoinFret)", on: false, height: 20) { project.slideBodyToJoin() }.frame(width: 116)
+                }
+            }
             let needed = (edge.far * 10).rounded(.up) / 10
             HStack {
                 FieldCaption("Body edge across the pocket")
@@ -1427,9 +1573,150 @@ struct BodyCanvas: View {
     private var bassSide: Double { BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY) }
     private var pocketLength: Double { NeckPocketToolpath.length(board: layout, neck: project.neck, project.pocket, body: project.body.shape) }
 
+    private var photoX: Double { layout.xLastFret + editor.photoSlide }
+
     private var placement: BodyTrace.Placement? {
         guard let r = editor.reference() else { return nil }
-        return try? BodyTrace.placement(r, boardWidth: store.params.lastFretWidth, xLastFret: layout.xLastFret, bassSide: bassSide)
+        return try? BodyTrace.placement(r, boardWidth: store.params.lastFretWidth, xLastFret: photoX, bassSide: bassSide, mmPerPixel: editor.knownScale)
+    }
+
+    // MARK: Measure
+
+    /// mm per unit of the canvas: 1 on the outline; the photo's scale on the photo, nil while it has none.
+    private var canvasScale: Double? { editor.mode == .outline ? 1 : placement?.mmPerPixel ?? editor.knownScale }
+
+    @ViewBuilder private var measureCard: some View {
+        if editor.measuring, editor.mode == .outline || (editor.mode == .photo && editor.photo != nil) {
+            let pts = editor.measure[editor.mode] ?? []
+            VStack(alignment: .leading, spacing: 6) {
+                if pts.count == 2 {
+                    let d = pts[1] - pts[0]
+                    if let s = canvasScale {
+                        LedReadout(text: String(format: "%.2f mm", simd_length(d) * s), size: 15)
+                        Text(String(format: "Along %.2f mm · across %.2f mm", abs(d.x) * s, abs(d.y) * s))
+                            .font(.system(size: 10.5)).foregroundStyle(Theme.dim)
+                    } else {
+                        LedReadout(text: String(format: "%.1f px (no scale yet)", simd_length(d)), color: Theme.haze, size: 12)
+                    }
+                    squareRow(pts)
+                    Text("Drag either point to adjust it. It snaps level or upright within 10°: hold ⇧ to move it freely.").fixedSize(horizontal: false, vertical: true).font(.system(size: 10.5)).foregroundStyle(Theme.dim)
+                    LatchButton(title: "NEW MEASUREMENT", on: false, height: 22) { editor.measure[editor.mode] = nil; editor.measureHot = nil }
+                        .help("Clear these two points and place new ones.")
+                    NumberField(title: "Real distance", value: $editor.knownLength)
+                    LatchButton(title: "SET SCALE FROM THIS", on: canSetScale, tint: Theme.gold, height: 24) { setScale() }
+                        .disabled(!canSetScale).opacity(canSetScale ? 1 : 0.45)
+                        .help("Scales the photo and the outline traced from it so these two points are this far apart. ⌘Z undoes it.")
+                    if canSetScale, let s = canvasScale {
+                        Text(String(format: "Changes the size by %+.1f%%.", (editor.knownLength / (simd_length(d) * s) - 1) * 100))
+                            .font(.system(size: 10.5)).foregroundStyle(Theme.dim)
+                    }
+                } else {
+                    Text(pts.isEmpty ? "Click the first point." : "Now click the second point.")
+                        .font(Theme.heading(12)).foregroundStyle(Theme.amber)
+                }
+            }
+            .padding(12)
+            .frame(width: 250, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.obsidian.opacity(0.92)))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.gold.opacity(0.4), lineWidth: 1))
+            .padding(12)
+        }
+    }
+
+    /// Lit when the measured line is exactly horizontal or vertical, with its angle when it is neither.
+    private func squareRow(_ pts: [BP]) -> some View {
+        let way = BodyGeometry.squareness(pts[0], pts[1]), d = pts[1] - pts[0]
+        return HStack(spacing: 10) {
+            ForEach([("HORIZONTAL", BodyGeometry.Squareness.horizontal), ("VERTICAL", .vertical)], id: \.0) { name, w in
+                HStack(spacing: 5) {
+                    LedDot(on: way == w, color: Theme.ok, size: 7)
+                    Text(name).font(Theme.caption(10)).tracking(0.8).foregroundStyle(way == w ? Theme.ok : Theme.dim)
+                }
+            }
+            Spacer(minLength: 0)
+            if way == .angled {
+                Text(String(format: "%.1f°", atan2(abs(d.y), abs(d.x)) * 180 / .pi)).font(Theme.heading(11)).foregroundStyle(Theme.amber)
+                    .help("The line's angle: 0° is horizontal, 90° vertical.")
+            }
+        }
+    }
+
+    private var canSetScale: Bool {
+        guard let p = editor.measure[editor.mode], p.count == 2 else { return false }
+        return editor.knownLength > 0 && simd_length(p[1] - p[0]) > 0.5
+    }
+
+    private func setScale() {
+        guard canSetScale, let p = editor.measure[editor.mode] else { return }
+        let length = simd_length(p[1] - p[0]), x = photoX
+        if editor.mode == .photo {
+            let new = editor.knownLength / length
+            editor.setPhotoScale(new, old: canvasScale ?? new, new: new, xLastFret: x)
+        } else if let pl = placement {
+            let new = pl.mmPerPixel * editor.knownLength / length
+            editor.setPhotoScale(new, old: pl.mmPerPixel, new: new, xLastFret: x, outlineToo: true)
+        } else if let shape = project.body.shape {
+            editor.scaleOutline(shape, by: editor.knownLength / length, xLastFret: x)
+        }
+        NSApp.keyWindow?.makeFirstResponder(nil)
+    }
+
+    private func drawMeasure(_ ctx: GraphicsContext, _ pts: [BP], _ xf: CanvasXf, scale: Double?, hot: Int?) {
+        let v = pts.map(xf.v)
+        if v.count == 2 {
+            var line = Path(); line.move(to: v[0]); line.addLine(to: v[1])
+            ctx.stroke(line, with: .color(.black.opacity(0.7)), lineWidth: 4)
+            let way = BodyGeometry.squareness(pts[0], pts[1])
+            // Green when it is square, as the lamps in the card are.
+            ctx.stroke(line, with: .color(way == .angled ? Theme.amber : Theme.ok), lineWidth: 1.6)
+            let d = simd_length(pts[1] - pts[0])
+            let label = ctx.resolve(Text(scale.map { String(format: "%.2f mm", d * $0) } ?? String(format: "%.1f px", d))
+                .font(Theme.heading(12.5)).foregroundColor(way == .angled ? Theme.amber : Theme.ok))
+            let size = label.measure(in: CGSize(width: 200, height: 40))
+            let c = CGPoint(x: (v[0].x + v[1].x) / 2 + size.width / 2 + 14, y: (v[0].y + v[1].y) / 2)
+            ctx.fill(Path(roundedRect: CGRect(x: c.x - size.width / 2 - 5, y: c.y - size.height / 2 - 2, width: size.width + 10, height: size.height + 4), cornerRadius: 4),
+                     with: .color(Theme.obsidian.opacity(0.88)))
+            ctx.draw(label, at: c)
+        }
+        for (i, q) in v.enumerated() {
+            // A ring to take hold of, with a fine cross at the exact point.
+            let on = i == hot, r: CGFloat = on ? 13 : 11, arm = r + 6
+            let ring = Path(ellipseIn: CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r))
+            var cross = Path()
+            cross.move(to: CGPoint(x: q.x - arm, y: q.y)); cross.addLine(to: CGPoint(x: q.x + arm, y: q.y))
+            cross.move(to: CGPoint(x: q.x, y: q.y - arm)); cross.addLine(to: CGPoint(x: q.x, y: q.y + arm))
+            let color = on ? Theme.offwhite : Theme.amber
+            ctx.stroke(ring, with: .color(.black.opacity(0.75)), lineWidth: 4)
+            ctx.stroke(cross, with: .color(.black.opacity(0.6)), lineWidth: 2.5)
+            ctx.stroke(ring, with: .color(color), lineWidth: on ? 2.2 : 1.6)
+            ctx.stroke(cross, with: .color(color), lineWidth: 0.9)
+        }
+    }
+
+    /// Drags while measuring: a point already placed moves, anything else pans.
+    private func measureDrag(_ g: DragGesture.Value, xf: CanvasXf) {
+        if editor.drag == nil {
+            if let i = editor.measurePoint(near: g.startLocation, xf: xf), let p = editor.measure[editor.mode]?[i],
+               (editor.measure[editor.mode]?.count ?? 0) == 2 || hypot(g.translation.width, g.translation.height) > 3 {
+                // Held where it was taken, so the point doesn't jump to the pointer.
+                editor.drag = .measure(i, CGSize(width: xf.v(p).x - g.startLocation.x, height: xf.v(p).y - g.startLocation.y))
+                editor.measureHot = i
+            } else if hypot(g.translation.width, g.translation.height) > 3 { editor.drag = .pan(g.startLocation) }
+        }
+        switch editor.drag {
+        case .measure(let i, let grab):
+            guard g.translation != .zero else { break }
+            var p = xf.b(CGPoint(x: g.location.x + grab.width, y: g.location.y + grab.height))
+            // Level or upright with the other point when it is nearly so; Shift moves it freely.
+            if let pts = editor.measure[editor.mode], pts.count == 2, !NSEvent.modifierFlags.contains(.shift) {
+                p = BodyGeometry.snapped(p, to: pts[1 - i])
+            }
+            editor.measure[editor.mode]?[i] = p
+        case .pan(let last):
+            editor.pan(by: CGSize(width: g.location.x - last.x, height: g.location.y - last.y))
+            editor.drag = .pan(g.location)
+        default: break
+        }
     }
 
     var body: some View {
@@ -1446,15 +1733,26 @@ struct BodyCanvas: View {
         .background(Theme.track.opacity(0.6))
         .onContinuousHover { phase in
             switch phase {
-            case .active(let p): editor.hover = p
-            case .ended: editor.hover = nil
+            case .active(let p):
+                editor.hover = p
+                if editor.measuring, editor.mode != .model {
+                    NSCursor.measureCross.set()
+                    let hot = editor.frames[editor.mode].flatMap { editor.measurePoint(near: p, xf: $0.xf) }
+                    if hot != editor.measureHot { editor.measureHot = hot }
+                }
+            case .ended:
+                editor.hover = nil
+                if editor.measuring { NSCursor.arrow.set(); if editor.drag == nil { editor.measureHot = nil } }
             }
         }
         .overlay(alignment: .top) { prompt }
+        .overlay(alignment: .topTrailing) { measureCard }
     }
 
     @ViewBuilder private var prompt: some View {
-        if editor.mode == .photo, editor.photo != nil {
+        if editor.measuring, editor.mode != .model {
+            EmptyView()
+        } else if editor.mode == .photo, editor.photo != nil {
             Text(editor.levelling
                  ? (editor.levelPoints.isEmpty ? "LEVEL: click a string at the bridge end (Esc to cancel)." : "LEVEL: now click the same string toward the neck or head.")
                  : editor.promptText)
@@ -1479,6 +1777,7 @@ struct BodyCanvas: View {
         let refs = (editor.bass, editor.treble, editor.centre, editor.seed)
         let showGrid = editor.showGrid
         let levels = editor.levelling ? editor.levelPoints : []
+        let ruler = editor.measuring ? editor.measure[.photo] ?? [] : [], rulerScale = canvasScale, hot = editor.measureHot
         return Canvas { ctx, _ in
             let r0 = xf.v(BP(0, 0)), r1 = xf.v(BP(Double(ph.width), Double(ph.height)))
             let rect = CGRect(x: r0.x, y: r0.y, width: r1.x - r0.x, height: r1.y - r0.y)
@@ -1523,9 +1822,11 @@ struct BodyCanvas: View {
             if !levels.isEmpty {
                 for (i, p) in levels.enumerated() { marker(p, i == 0 ? "BRIDGE END" : "NECK END", Theme.amber) }
             }
+            drawMeasure(ctx, ruler, xf, scale: rulerScale, hot: hot)
         }
         .contentShape(Rectangle())
         .onContinuousHover { phase in
+            if editor.measuring { return }   // the canvas shows the measuring crosshair
             // Every click on the picture places a point, so over it the pointer is a sight.
             if case .active(let q) = phase, CGRect(origin: xf.v(BP(0, 0)), size: CGSize(width: Double(ph.width) * xf.scale, height: Double(ph.height) * xf.scale)).contains(q) {
                 NSCursor.redDot.set()
@@ -1536,6 +1837,7 @@ struct BodyCanvas: View {
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { g in
                 if editor.drag == nil { NSApp.keyWindow?.makeFirstResponder(nil) }
+                if editor.measuring { measureDrag(g, xf: xf); return }
                 let moved = hypot(g.translation.width, g.translation.height) > 3
                 if case .pan(let last) = editor.drag {
                     editor.pan(by: CGSize(width: g.location.x - last.x, height: g.location.y - last.y))
@@ -1546,7 +1848,9 @@ struct BodyCanvas: View {
                 }
             }
             .onEnded { g in
-                if editor.drag == nil { editor.click(xf.b(g.location)) }
+                if editor.drag == nil {
+                    if editor.measuring { editor.addMeasurePoint(xf.b(g.location)) } else { editor.click(xf.b(g.location)) }
+                }
                 editor.drag = nil
             })
     }
@@ -1594,20 +1898,23 @@ struct BodyCanvas: View {
         let pts = shape?.points ?? []
         let picked = editor.selection
         let box = editor.box
-        let lines = shape?.planLines(board: layout, bassSide: bassSide) ?? []
+        let lines = shape?.planLines(board: layout, fit: project.pocket.fit, bassSide: bassSide) ?? []
         let routable = shape.map { s in
             Set(s.routs(board: layout, outline: BodyGeometry.counterClockwise(outline),
                         pocket: showNeck ? NeckPocketToolpath.region(board: layout, neck: project.neck, project.pocket, body: s) : [],
-                        bassSide: bassSide).kept.map { "PICKUP_\($0.pickup.slot.rawValue.uppercased())" })
+                        fit: project.pocket.fit, bassSide: bassSide).kept.map { "PICKUP_\($0.pickup.slot.rawValue.uppercased())" })
         } ?? []
         let marker = shape.map { $0.bridge ?? BridgeMarker() }
         let scale = layout.params.scaleLength
         let saddleX = marker?.x(layout) ?? 0
         let pickups = shape?.pickups ?? []
-        let carveDepth = shape?.forearm?.depth ?? 0
+        let carveDepth = shape?.forearm?.depth ?? 0, bellyDepth = shape?.belly?.depth ?? 0
+        let bellyGrips = bellyDepth > 0 ? shape?.belly?.grips(outline: outline, bassSide: bassSide) ?? [] : []
+        let accessDepth = shape?.access?.depth ?? 0, accessGrips = accessField()?.grips ?? []
         let routLayout = layout
         let edge = shape?.neckEdgeX
         let bass = bassSide
+        let ruler = editor.measuring ? editor.measure[.outline] ?? [] : [], hot = editor.measureHot
 
         return Canvas { ctx, sz in
             if let (img, t) = underlay, let ph = editor.photo {
@@ -1680,18 +1987,34 @@ struct BodyCanvas: View {
                 } else if line.layer == "FOREARM_CARVE" {
                     ctx.stroke(path, with: .color(Theme.amber), lineWidth: 2)
                     // Square handles to turn it by.
-                    for f in Self.turnHandles {
-                        let q = xf.v(line.points[0] + (line.points[1] - line.points[0]) * f)
-                        let box = Path(CGRect(x: q.x - 4.5, y: q.y - 4.5, width: 9, height: 9))
-                        ctx.fill(box, with: .color(Theme.obsidian))
-                        ctx.stroke(box, with: .color(Theme.amber), lineWidth: 1.6)
-                    }
+                    for f in Self.turnHandles { squareHandle(ctx, at: xf.v(line.points[0] + (line.points[1] - line.points[0]) * f), Theme.amber) }
                     ctx.draw(Text(String(format: "FOREARM %.1f mm", carveDepth)).font(Theme.caption(9.5)).foregroundColor(Theme.amber),
                              at: xf.v((line.points[0] + line.points[1]) / 2), anchor: .topLeading)
+                } else if line.layer == "ACCESS_CARVE" {
+                    ctx.stroke(path, with: .color(Theme.amber), lineWidth: 2)
+                    // The middle handle's arms, as on a pen tool's curve.
+                    let arms = accessGrips.filter { $0.grip == .tailArm || $0.grip == .neckArm }.map { xf.v($0.at) }
+                    var bar = Path()
+                    bar.addLines(arms)
+                    ctx.stroke(bar, with: .color(Theme.offwhite.opacity(0.7)), lineWidth: 1)
+                    for q in arms {
+                        let dot = Path(ellipseIn: CGRect(x: q.x - 4, y: q.y - 4, width: 8, height: 8))
+                        ctx.fill(dot, with: .color(Theme.offwhite))
+                        ctx.stroke(dot, with: .color(Theme.obsidian), lineWidth: 1)
+                    }
+                    if let m = accessGrips.first(where: { $0.grip == .middle })?.at {
+                        ctx.draw(Text(String(format: "ACCESS %.1f mm", accessDepth)).font(Theme.caption(9.5)).foregroundColor(Theme.amber),
+                                 at: CGPoint(x: xf.v(m).x - 9, y: xf.v(m).y), anchor: .trailing)
+                    }
                 } else {
-                    ctx.stroke(path, with: .color(Theme.haze.opacity(0.85)), style: StrokeStyle(lineWidth: 1.3, dash: [2, 4]))
-                    ctx.draw(Text("BELLY (BACK)").font(Theme.caption(9.5)).foregroundColor(Theme.haze),
-                             at: xf.v(line.points[line.points.count / 6]), anchor: .center)
+                    // Dashed, being on the back. Square handles for its ends and its reach.
+                    ctx.stroke(path, with: .color(Theme.haze), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                    for g in bellyGrips { squareHandle(ctx, at: xf.v(g.at), Theme.haze) }
+                    if let m = bellyGrips.first(where: { $0.grip == .middle })?.at {
+                        let q = xf.v(m), inward: CGFloat = xf.v(BP(m.x, 0)).y > q.y ? 1 : -1
+                        ctx.draw(Text(String(format: "BELLY %.1f mm (BACK)", bellyDepth)).font(Theme.caption(9.5)).foregroundColor(Theme.haze),
+                                 at: CGPoint(x: q.x, y: q.y + 9 * inward), anchor: inward > 0 ? .top : .bottom)
+                    }
                 }
             }
             if let marker {
@@ -1721,6 +2044,9 @@ struct BodyCanvas: View {
                 ctx.fill(Path(box), with: .color(Theme.amber.opacity(0.10)))
                 ctx.stroke(Path(box), with: .color(Theme.amber), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
             }
+            // Over the outline's points, which its ends share the edge with.
+            for g in accessGrips where g.grip != .tailArm && g.grip != .neckArm { squareHandle(ctx, at: xf.v(g.at), Theme.amber) }
+            drawMeasure(ctx, ruler, xf, scale: 1, hot: hot)
             // Scale bar: 100 mm
             let bar = 100 * xf.scale
             if bar > 20 && bar < sz.width * 0.6 {
@@ -1734,13 +2060,21 @@ struct BodyCanvas: View {
         }
         .contentShape(Rectangle())
         .gesture(DragGesture(minimumDistance: 0)
-            .onChanged { g in outlineDrag(g, xf: xf) }
+            .onChanged { g in
+                if editor.measuring {
+                    if editor.drag == nil { NSApp.keyWindow?.makeFirstResponder(nil) }
+                    measureDrag(g, xf: xf)
+                } else {
+                    outlineDrag(g, xf: xf)
+                }
+            }
             .onEnded { g in
+                if editor.measuring, editor.drag == nil { editor.addMeasurePoint(xf.b(g.location)) }
                 if case .pan = editor.drag, hypot(g.translation.width, g.translation.height) < 3 { editor.selection = [] }
                 editor.drag = nil
                 editor.box = nil
             })
-        .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { e in insertPoint(at: e.location, xf: xf) })
+        .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { e in if !editor.measuring { insertPoint(at: e.location, xf: xf) } })
     }
 
     private func hit(_ q: CGPoint, xf: CanvasXf) -> Int? {
@@ -1759,7 +2093,9 @@ struct BodyCanvas: View {
             // Take the keyboard from a text field, so Delete and ⌘Z reach the canvas.
             NSApp.keyWindow?.makeFirstResponder(nil)
             let flags = NSEvent.modifierFlags
-            if let i = hit(g.startLocation, xf: xf), let shape = project.body.shape {
+            if flags.isDisjoint(with: [.shift, .option]), !editor.boxMode, let d = accessGrab(g.startLocation, xf: xf) {
+                editor.drag = d
+            } else if let i = hit(g.startLocation, xf: xf), let shape = project.body.shape {
                 if flags.contains(.option) {
                     editor.deletePoints(editor.selection.contains(i) ? editor.selection : [i])
                     editor.drag = .ignore
@@ -1776,7 +2112,7 @@ struct BodyCanvas: View {
                     editor.selected = i
                     editor.drag = .point(i)
                 }
-            } else if !flags.contains(.shift), !editor.boxMode, let d = bevelGrab(g.startLocation, xf: xf) {
+            } else if !flags.contains(.shift), !editor.boxMode, let d = carveGrab(g.startLocation, xf: xf) {
                 editor.drag = d
             } else if let s = project.body.shape, !flags.contains(.shift), !editor.boxMode,
                       let p = (s.pickups ?? []).first(where: { Geometry2D.contains($0.ring(board: layout, bassSide: bassSide), xf.b(g.startLocation)) }) {
@@ -1808,6 +2144,12 @@ struct BodyCanvas: View {
             let v = (xf.b(g.location) - pivot) * end
             let a = atan2(v.y, v.x * bassSide) * 180 / .pi
             project.body.shape?.forearm?.angle = min(Bevel.angles.upperBound, max(Bevel.angles.lowerBound, a.rounded()))
+        case .belly(let grip, let start, let from):
+            guard let s = project.body.shape, s.belly != nil else { return }
+            project.body.shape?.belly = from.dragged(grip, by: xf.b(g.location) - xf.b(start), outline: editor.outline(s.points), bassSide: bassSide)
+        case .access(let grip, let start, let from):
+            guard project.body.shape?.access != nil else { return }
+            project.body.shape?.access = from.dragged(grip, by: xf.b(g.location) - xf.b(start))
         case .box(let start, let before):
             let rect = CGRect(x: min(start.x, g.location.x), y: min(start.y, g.location.y),
                               width: abs(g.location.x - start.x), height: abs(g.location.y - start.y))
@@ -1824,6 +2166,53 @@ struct BodyCanvas: View {
     }
 
     private static let turnHandles = [0.15, 0.85]
+
+    private func squareHandle(_ ctx: GraphicsContext, at q: CGPoint, _ color: Color) {
+        let box = Path(CGRect(x: q.x - 4.5, y: q.y - 4.5, width: 9, height: 9))
+        ctx.fill(box, with: .color(Theme.obsidian))
+        ctx.stroke(box, with: .color(color), lineWidth: 1.6)
+    }
+
+    /// A drag starting on a carve's line. Handles come before lines, so no carve's line hides another's handles.
+    private func carveGrab(_ q: CGPoint, xf: CanvasXf) -> BodyEditor.Drag? {
+        let bevel = bevelGrab(q, xf: xf)
+        if case .bevelTurn = bevel { return bevel }
+        func near(_ grips: [(grip: Carve.Grip, at: BP)]) -> Carve.Grip? {
+            grips.map { g in (g.grip, hypot(xf.v(g.at).x - q.x, xf.v(g.at).y - q.y)) }.filter { $0.1 < 10 }.min { $0.1 < $1.1 }?.0
+        }
+        func on(_ line: [BP]) -> Bool {
+            zip(line, line.dropFirst()).contains { Geometry2D.segmentDistance(xf.b(q), $0, $1) * xf.scale < 7 }
+        }
+        let access = accessField()
+        if let access, let grip = near(access.grips) { return .access(grip, q, access) }
+        let belly = bellyGrab(q, near: near, on: on)
+        if case .belly(let grip, _, _) = belly, grip != .line { return belly }
+        if let bevel { return bevel }
+        if let access, on(access.boundary()) { return .access(.line, q, access) }
+        return belly
+    }
+
+    /// The access carve's end handles are on the outline, so they come before a point of it that is no nearer.
+    private func accessGrab(_ q: CGPoint, xf: CanvasXf) -> BodyEditor.Drag? {
+        guard let f = accessField() else { return nil }
+        func far(_ p: BP) -> Double { let v = xf.v(p); return hypot(v.x - q.x, v.y - q.y) }
+        guard let g = f.grips.min(by: { far($0.at) < far($1.at) }), far(g.at) < 10 else { return nil }
+        if let i = hit(q, xf: xf), let p = project.body.shape?.points[i], far(p) < far(g.at) { return nil }
+        return .access(g.grip, q, f)
+    }
+
+    private func accessField() -> AccessField? {
+        guard let s = project.body.shape, let c = s.access, c.depth > 0 else { return nil }
+        let ring = BodyGeometry.counterClockwise(editor.outline(s.points))
+        return Cutaway(outline: ring, board: layout, fit: project.pocket.fit, bassSide: bassSide).map { AccessField(c, edge: $0, outline: ring) }
+    }
+
+    private func bellyGrab(_ q: CGPoint, near: ([(grip: Carve.Grip, at: BP)]) -> Carve.Grip?, on: ([BP]) -> Bool) -> BodyEditor.Drag? {
+        guard let s = project.body.shape, let belly = s.belly, belly.depth > 0 else { return nil }
+        let outline = editor.outline(s.points)
+        if let grip = near(belly.grips(outline: outline, bassSide: bassSide)) { return .belly(grip, q, belly) }
+        return on(CarveField(belly, outline: outline, bassSide: bassSide).boundary()) ? .belly(.line, q, belly) : nil
+    }
 
     /// A drag starting on the forearm line: its square handles turn it, anywhere else on it moves it.
     private func bevelGrab(_ q: CGPoint, xf: CanvasXf) -> BodyEditor.Drag? {

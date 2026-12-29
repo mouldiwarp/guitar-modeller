@@ -2,6 +2,31 @@ import Foundation
 import simd
 
 extension BodyGeometry {
+    /// Which way a measured line runs: square to the axes, or at an angle.
+    public enum Squareness: Equatable, Sendable { case horizontal, vertical, angled }
+
+    /// Horizontal or vertical when the line is as good as square (within `tolerance` degrees), otherwise angled.
+    public static func squareness(_ a: SIMD2<Double>, _ b: SIMD2<Double>, tolerance: Double = 0.05) -> Squareness {
+        let d = b - a
+        guard d.x != 0 || d.y != 0 else { return .angled }
+        let up = atan2(abs(d.y), abs(d.x)) * 180 / .pi   // 0 horizontal ... 90 vertical
+        return up <= tolerance ? .horizontal : up >= 90 - tolerance ? .vertical : .angled
+    }
+
+    /// `p` moved exactly level or upright with `fixed` when the line between them is within `degrees` of it.
+    public static func snapped(_ p: SIMD2<Double>, to fixed: SIMD2<Double>, within degrees: Double = 10) -> SIMD2<Double> {
+        switch squareness(fixed, p, tolerance: degrees) {
+        case .horizontal: SIMD2(p.x, fixed.y)
+        case .vertical: SIMD2(fixed.x, p.y)
+        case .angled: p
+        }
+    }
+
+    /// `points` made `k` times the size about `centre`.
+    public static func scaled(_ points: [SIMD2<Double>], by k: Double, about centre: SIMD2<Double>) -> [SIMD2<Double>] {
+        points.map { centre + ($0 - centre) * k }
+    }
+
     public typealias P = SIMD2<Double>
 
     /// Smooth closed curve through `pts` (centripetal Catmull-Rom), `perSpan` samples per span, not repeating the first.

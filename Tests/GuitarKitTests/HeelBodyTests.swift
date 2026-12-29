@@ -87,6 +87,21 @@ import simd
         #expect(!mm.warnings.contains { $0.contains("doesn't follow the body") })
     }
 
+    @Test(arguments: [14, 16, 18]) func theBodySlidesToItsJoinFret(fret: Int) throws {
+        var body = roundBody(neckEnd: 82, radius: 200)
+        let before = body.points
+        let d = try #require(body.slide(toJoinAt: fret, board: board))
+        body.points = body.points.map { $0 + P(d, 0) }
+        let x = try #require(body.joinX(board: board))
+        #expect(abs(x - board.fretX(fret)) < 1e-6)
+        #expect(abs(board.fret(at: x) - Double(fret)) < 1e-6)
+        #expect(zip(before, body.points).allSatisfy { abs($1.x - $0.x - d) < 1e-9 && $1.y == $0.y })
+        // The pocket and the heel follow it there.
+        var n = neck; n.bodyJoinFret = fret
+        #expect(abs(NeckPocketToolpath.length(board: board, neck: n, NeckPocketSettings(), body: body) - x) < 0.11)
+        #expect(NeckModel(board: board, neck: n, shape: shape, body: body).heelEdge != nil)
+    }
+
     @Test func farAwayBodyFallsBack() throws {
         // The body's neck end 400 mm past the heel: not plausible, so the heel ignores it.
         let body = roundBody(neckEnd: flatEnd + 400, radius: 200)

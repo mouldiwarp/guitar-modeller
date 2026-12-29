@@ -25,8 +25,11 @@ extension BodyTrace {
         try placement(r, boardWidth: boardWidth, xLastFret: xLastFret, bassSide: bassSideY)
     }
 
-    /// `placement` for either hand: `bassSide` is the Y sign of the bass side (see `bassSign`).
-    public static func placement(_ r: Reference, boardWidth: Double, xLastFret: Double, bassSide: Double) throws -> Placement {
+    /// `placement` for either hand: `bassSide` is the Y sign of the bass side (see `bassSign`). With `mmPerPixel`, the
+    /// scale is that (from a known distance on the picture) and the board edges only place the picture: the neck in the
+    /// photo may then be any width.
+    public static func placement(_ r: Reference, boardWidth: Double, xLastFret: Double, bassSide: Double,
+                                 mmPerPixel: Double? = nil) throws -> Placement {
         let across = r.trebleEdge - r.bassEdge
         let span = simd_length(across)
         let mid = (r.bassEdge + r.trebleEdge) / 2
@@ -38,7 +41,7 @@ extension BodyTrace {
         if simd_dot(f, r.bassEdge - mid) * bassSide < 0 { f = -f }   // the bass click on the bass side (mirrors if needed)
         let width = abs(simd_dot(across, f))
         guard width >= 5 else { throw TraceError.badReference }
-        let s = boardWidth / width
+        let s = mmPerPixel.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? boardWidth / width
         let L = simd_double2x2(rows: [e1 * s, f * s])
         return Placement(mmPerPixel: s, linear: L, offset: P(xLastFret, 0) - L * mid)
     }

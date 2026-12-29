@@ -30,8 +30,8 @@ extension BodyShape {
         let region = pocketed ? NeckPocketToolpath.region(board: L, neck: neck, s, body: self) : []
         var warnings: [String] = []
         if hasFeatures {
-            warnings = routs(board: L, outline: BodyGeometry.counterClockwise(ring), pocket: depth > 0 ? region : [], bassSide: bassSide).warnings
-            if let m = featureMesh(board: L, outline: ring, pocket: region, depth: depth, bassSide: bassSide) { return (m, warnings) }
+            warnings = routs(board: L, outline: BodyGeometry.counterClockwise(ring), pocket: depth > 0 ? region : [], fit: s.fit, bassSide: bassSide).warnings
+            if let m = featureMesh(board: L, outline: ring, pocket: region, depth: depth, fit: s.fit, bassSide: bassSide) { return (m, warnings) }
             warnings = ["The pickup routs and carves could not be cut into this outline, so they are left out."]
         }
         return (BodyGeometry.bodyWithPocket(outline: ring, thickness: thickness, pocket: region, depth: depth), warnings)

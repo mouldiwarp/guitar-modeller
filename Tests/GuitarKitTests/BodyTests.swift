@@ -156,6 +156,40 @@ private struct SyntheticPhoto {
         }
     }
 
+    /// A known distance sets the scale whatever width the board is said to be, and the last fret stays put.
+    @Test func aKnownDistanceSetsTheScale() throws {
+        let photo = SyntheticPhoto()
+        let pl = try BodyTrace.placement(photo.reference, boardWidth: 62, xLastFret: SyntheticPhoto.xLastFret, bassSide: 1,
+                                         mmPerPixel: 1 / photo.pxPerMM)
+        let a = SIMD2<Double>(-150, 26.4), b = SIMD2<Double>(-150, -26.4)
+        #expect(abs(simd_length(pl.toBody(photo.image(a)) - pl.toBody(photo.image(b))) - 52.8) < 1e-6)
+        #expect(abs(pl.boardWidth(photo.reference) - SyntheticPhoto.boardWidth) < 0.5)
+        let mid = pl.toBody((photo.reference.bassEdge + photo.reference.trebleEdge) / 2)
+        #expect(simd_length(mid - SIMD2(SyntheticPhoto.xLastFret, 0)) < 1e-6)
+        // An outline traced at the wrong scale, scaled about the last fret, lands where the new placement puts it.
+        let wrong = try BodyTrace.placement(photo.reference, boardWidth: 62, xLastFret: SyntheticPhoto.xLastFret)
+        let p = photo.image(a)
+        let moved = BodyGeometry.scaled([wrong.toBody(p)], by: pl.mmPerPixel / wrong.mmPerPixel, about: SIMD2(SyntheticPhoto.xLastFret, 0))[0]
+        #expect(simd_length(moved - pl.toBody(p)) < 1e-6)
+    }
+
+    @Test func measuredLinesSnapSquare() {
+        typealias P = SIMD2<Double>
+        let o = P(5, 5)
+        func at(_ deg: Double) -> P { o + P(cos(deg * .pi / 180), sin(deg * .pi / 180)) * 100 }
+        for a in [9.0, -9, 171, 189] {
+            #expect(BodyGeometry.squareness(o, BodyGeometry.snapped(at(a), to: o)) == .horizontal)
+        }
+        for a in [81.0, 99, -81, -99] {
+            #expect(BodyGeometry.squareness(o, BodyGeometry.snapped(at(a), to: o)) == .vertical)
+        }
+        for a in [11.0, 45, 79, 101, -11] {
+            #expect(BodyGeometry.snapped(at(a), to: o) == at(a))
+            #expect(BodyGeometry.squareness(o, at(a)) == .angled)
+        }
+        #expect(BodyGeometry.snapped(o, to: o) == o)
+    }
+
     @Test func placementRejectsBadClicks() {
         let r = BodyTrace.Reference(bassEdge: P(100, 100), trebleEdge: P(101, 100), centreLinePoint: P(100, 400))
         #expect(throws: BodyTrace.TraceError.badReference) {

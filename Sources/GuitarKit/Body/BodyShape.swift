@@ -29,6 +29,8 @@ public struct BodyShape: Codable, Equatable, Sendable, Identifiable {
     /// The forearm bevel (top, bass side) and the belly cut (back, bass side).
     public var forearm: Bevel?
     public var belly: Carve?
+    /// The scoop out of the top along the treble cutaway (see `AccessField`).
+    public var access: Carve?
     public var bridge: BridgeMarker?
 
     public init(name: String, inspiredBy: String = "", points: [SIMD2<Double>], thickness: Double = 45) {
@@ -52,6 +54,26 @@ public struct BodyShape: Codable, Equatable, Sendable, Identifiable {
     /// The body's neck-end edge across a pocket `halfWidth` either side of the centre line (see `BodyGeometry.edgeAcross`).
     public func neckEdge(halfWidth: Double) -> (near: Double, far: Double)? {
         BodyGeometry.edgeAcross(outline(), halfWidth: halfWidth)
+    }
+
+    /// Where the neck leaves the body, for a pocket with `fit` a side: the furthest point of the body's edge across it,
+    /// which is where the automatic pocket length ends too.
+    public func joinX(board L: FretboardLayout, fit: Double = 0) -> Double? {
+        guard let centre = neckEdgeX else { return nil }
+        return neckEdge(halfWidth: L.taperHalfWidth(at: centre) + fit)?.far
+    }
+
+    /// How far to slide the body along the neck so it joins at `fret`. nil when it has no edge across the neck.
+    public func slide(toJoinAt fret: Int, board L: FretboardLayout, fit: Double = 0) -> Double? {
+        let target = L.fretX(fret)
+        var moved = self, total = 0.0
+        // The neck's width changes a little along its length, so settle it in a few steps.
+        for _ in 0..<4 {
+            guard let x = moved.joinX(board: L, fit: fit) else { return nil }
+            total += target - x
+            moved.points = points.map { $0 + SIMD2(total, 0) }
+        }
+        return total
     }
 
     /// The body blank: the outline extruded from Z = 0 (top surface) down to -thickness. Closed and watertight.
@@ -99,6 +121,8 @@ public enum BodyTrace {
             self.mmPerPixel = mmPerPixel; self.linear = linear; self.offset = offset
         }
         public func toBody(_ p: SIMD2<Double>) -> SIMD2<Double> { linear * p + offset }
+        /// Width in mm of the board in the picture at the last fret (the board's own width unless the scale was set another way).
+        public func boardWidth(_ r: Reference) -> Double { abs((toBody(r.trebleEdge) - toBody(r.bassEdge)).y) }
         public func toImage(_ b: SIMD2<Double>) -> SIMD2<Double> { linear.inverse * (b - offset) }
     }
 

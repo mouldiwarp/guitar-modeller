@@ -119,8 +119,27 @@ final class ProjectController: ObservableObject {
 
     /// Replaces the neck's settings with the user's neck defaults.
     func applyNeckDefaults() {
+        let fret = neck.bodyJoinFret
         neck = AppDefaults.shared.template.neck
         pocket = AppDefaults.shared.template.pocket
+        if neck.bodyJoinFret != fret { slideBodyToJoin() }
+    }
+
+    /// How far the body has been slid along the neck by the join fret, in all: the photo it was traced from follows.
+    @Published private(set) var bodySlide = 0.0
+
+    /// Sets the fret the body joins at and slides the body (outline and photo) along the neck so its edge is there. The
+    /// strings, saddle line and pickups belong to the neck and stay where they are.
+    func setBodyJoinFret(_ fret: Int) {
+        guard fret != neck.bodyJoinFret else { return }
+        neck.bodyJoinFret = fret
+        slideBodyToJoin()
+    }
+
+    func slideBodyToJoin() {
+        guard let shape = body.shape, let d = shape.slide(toJoinAt: neck.bodyJoinFret, board: model.layout, fit: pocket.fit), abs(d) > 1e-6 else { return }
+        body.shape?.points = shape.points.map { $0 + SIMD2(d, 0) }
+        bodySlide += d
     }
 
     // MARK: Commands

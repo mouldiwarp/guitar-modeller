@@ -53,6 +53,12 @@ public struct FretboardLayout: Sendable {
     /// X coordinate of fret `n` (fret 0 = nut).
     public func fretX(_ n: Int) -> Double { xNut - fretDistanceFromNut(n) }
 
+    /// The fret at `x`, with fractions between frets (the nut is 0).
+    public func fret(at x: Double) -> Double {
+        let left = 1 - (xNut - x) / params.scaleLength
+        return left > 0 ? -12 * log2(left) : .infinity
+    }
+
     // MARK: Plan outline
 
     /// Half-width of the straight (unrounded) taper, extended through the extension and nut thickness.

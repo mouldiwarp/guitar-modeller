@@ -7,25 +7,27 @@ import simd
 extension BodyShape {
     /// nil when the pieces can't be put together (the caller falls back to the body without them).
     func featureMesh(board L: FretboardLayout, outline: [SIMD2<Double>], pocket: [SIMD2<Double>], depth: Double,
-                     bassSide: Double) -> IndexedMesh? {
+                     fit: Double, bassSide: Double) -> IndexedMesh? {
         guard thickness > 1, outline.count >= 3 else { return nil }
         let ring = BodyGeometry.counterClockwise(outline)
-        let routs = routs(board: L, outline: ring, pocket: depth > 0 ? pocket : [], bassSide: bassSide).kept
-        let fields = carveFields(outline: ring, bassSide: bassSide)
+        let routs = routs(board: L, outline: ring, pocket: depth > 0 ? pocket : [], fit: fit, bassSide: bassSide).kept
+        let fields = carveFields(board: L, fit: fit, outline: ring, bassSide: bassSide)
         return BodyGeometry.featureSolid(outline: ring, thickness: thickness, pocket: pocket, depth: depth,
                                          routs: routs.map { ($0.ring, $0.pickup.depth) },
                                          top: fields.top.map { f in { f.depth(at: $0) } }, crease: fields.top?.line,
+                                         scoop: fields.access.map { f in { f.depth(at: $0) } }, scoopLine: fields.access?.boundary() ?? [],
                                          back: fields.back.map { f in { f.depth(at: $0) } })
     }
 }
 
 extension BodyGeometry {
     /// `routs` must lie inside the outline, clear of the pocket and each other. `top` and `back` give the wood removed
-    /// from each face at a plan point.
+    /// from each face at a plan point, and `scoop` more off the top, within `scoopLine`: the deeper of the two is cut.
     static func featureSolid(outline: [P], thickness T: Double, pocket: [P], depth: Double, routs: [([P], Double)],
-                             top: ((P) -> Double)?, crease: (P, P)?, back: ((P) -> Double)?) -> IndexedMesh? {
+                             top bevel: ((P) -> Double)?, crease: (P, P)?, scoop: ((P) -> Double)?, scoopLine: [P], back: ((P) -> Double)?) -> IndexedMesh? {
         let D = min(depth, T - 0.5)
         let step = 3.0
+        let top: ((P) -> Double)? = bevel == nil && scoop == nil ? nil : { max(bevel?($0) ?? 0, scoop?($0) ?? 0) }
         // Where the bevel line crosses a ring there has to be a corner, so the walls turn with it.
         func ready(_ r: [P]) -> [P] {
             let dense = Geometry2D.densify(ring: r, maxLen: step)
@@ -70,6 +72,10 @@ extension BodyGeometry {
               let pocketTris = ov.fill(hasPocket ? ov.inside : []),
               var bottomTris = ov.fill(outlineEdges) else { return nil }
         var pts = ov.pts
+        if let scoop { refine(&topTris, &pts, maxLen: 2, active: { scoop($0) > 0 }) }   // before the crease, which it could undo
+        // The scoop ends on a line of mesh edges, not across the middle of triangles.
+        let bends = scoopLine.enumerated().filter { $0.offset % 2 == 0 }.map(\.element)
+        for (a, b) in zip(bends, bends.dropFirst()) { split(&topTris, &pts, along: a, b) }
         if let crease { split(&topTris, &pts, along: crease.0, crease.1) }
         if let back { refine(&bottomTris, &pts, active: { back($0) > 0 }) }
 
