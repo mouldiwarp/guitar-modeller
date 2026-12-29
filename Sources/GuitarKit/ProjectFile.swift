@@ -107,6 +107,12 @@ public struct DefaultsFile: Codable, Equatable, Sendable {
         }
         let base = try JSONSerialization.jsonObject(with: JSONEncoder().encode(DefaultsFile())) as! [String: Any]
         let merged = ProjectFile.merge(base, saved)
-        return try JSONDecoder().decode(DefaultsFile.self, from: JSONSerialization.data(withJSONObject: merged))
+        var d = try JSONDecoder().decode(DefaultsFile.self, from: JSONSerialization.data(withJSONObject: merged))
+        // 40 x 20 mm was the factory size when the inlay didn't start from these values: nobody chose it.
+        let factory = InlayPlacement()
+        if d.project.markers.inlay.width == 40, d.project.markers.inlay.height == 20 {
+            d.project.markers.inlay.width = factory.width; d.project.markers.inlay.height = factory.height
+        }
+        return d
     }
 }

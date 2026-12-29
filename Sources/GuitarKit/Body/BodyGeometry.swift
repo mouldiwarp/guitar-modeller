@@ -227,15 +227,15 @@ extension BodyGeometry {
     }
 
     /// The outline as a DXF (R12 / AC1009, mm, a closed POLYLINE), in body coordinates.
-    public static func dxf(_ ring: [P], lines: [BodyShape.PlanLine] = []) -> String {
+    public static func dxf(_ ring: [P], layer: String = "BODY", lines: [BodyShape.PlanLine] = []) -> String {
         let r = counterClockwise(ring)
         var s = "0\nSECTION\n2\nHEADER\n9\n$ACADVER\n1\nAC1009\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n"
         s += "0\nSECTION\n2\nENTITIES\n"
-        s += "0\nPOLYLINE\n8\nBODY\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n1\n"
+        s += "0\nPOLYLINE\n8\n\(layer)\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n1\n"
         for p in r {
-            s += String(format: "0\nVERTEX\n8\nBODY\n10\n%.4f\n20\n%.4f\n30\n0.0\n", p.x, p.y)
+            s += String(format: "0\nVERTEX\n8\n%@\n10\n%.4f\n20\n%.4f\n30\n0.0\n", layer, p.x, p.y)
         }
-        s += "0\nSEQEND\n8\nBODY\n"
+        s += "0\nSEQEND\n8\n\(layer)\n"
         for l in lines where l.points.count > 1 {
             s += "0\nPOLYLINE\n8\n\(l.layer)\n66\n1\n10\n0.0\n20\n0.0\n30\n0.0\n70\n\(l.closed ? 1 : 0)\n"
             for p in l.points {

@@ -286,11 +286,30 @@ final class BodyEditor: ObservableObject {
     /// Pointer position over the canvas (nil when not over it), for wheel zoom and keys.
     var hover: CGPoint?
 
-    enum Drag { case point(Int), group(CGPoint, [Int: BP]), box(CGPoint, Set<Int>), pan(CGPoint), pickup(Pickup.Slot, CGPoint, Double), bevelMove(CGPoint, BP), bevelTurn(BP, Double), belly(Carve.Grip, CGPoint, Carve), access(Carve.Grip, CGPoint, AccessField), measure(Int, CGSize), ignore }
+    enum Drag { case point(Int), group(CGPoint, [Int: BP]), box(CGPoint, Set<Int>), pan(CGPoint), pickup(Pickup.Slot, CGPoint, Double), control(UUID, CGPoint, BP), cavity(CavityGrab), lug(UUID, CGPoint, BP, moved: Bool), bevelMove(CGPoint, BP), bevelTurn(BP, Double), belly(Carve.Grip, CGPoint, Carve), access(Carve.Grip, CGPoint, AccessField), measure(Int, CGSize), ignore }
     var drag: Drag?
 
+    /// A handle of a control cavity. An automatic cavity (`shape` nil) becomes one shaped by hand once the handle moves.
+    struct CavityGrab {
+        var shape: Int?
+        var handles: [BP]
+        var index: Int
+        var start: CGPoint
+        var moved = false
+    }
+
+    private var cavityHandles: [(wall: [BP], handles: [BP])] = []
+    /// Each cavity's handles: its own, or for an automatic one some that fit it.
+    func handles(_ c: ControlPlan.Cavity, _ shape: BodyShape) -> [BP] {
+        if let n = c.shape { return shape.cavityShapes?[n] ?? [] }
+        if let known = cavityHandles.first(where: { $0.wall == c.wall }) { return known.handles }
+        let h = ControlCavity.handles(for: c.wall)
+        cavityHandles = [(c.wall, h)] + cavityHandles.prefix(5)
+        return h
+    }
+
     /// The outline before a change; `scale` is set when the photo's scale changed with it.
-    private struct UndoStep { var id: UUID, points: [BP], scale: Double??, measure: [BP]? = nil, slide = 0.0 }
+    private struct UndoStep { var id: UUID, points: [BP], scale: Double??, measure: [BP]? = nil, controls: [BodyControl]?? = nil, cavities: [[BP]]?? = nil, lugs: [CoverLug]?? = nil, slide = 0.0 }
     private var undoStack: [UndoStep] = []
     var canUndo: Bool { !undoStack.isEmpty }
     weak var project: ProjectController?
@@ -580,6 +599,12 @@ final class BodyEditor: ObservableObject {
         push(UndoStep(id: shape.id, points: shape.points, scale: nil))
     }
 
+    /// Before a knob or switch is dragged, or a cavity's shape is changed.
+    func pushControls(_ shape: BodyShape) {
+        push(UndoStep(id: shape.id, points: shape.points, scale: nil, controls: .some(shape.controls), cavities: .some(shape.cavityShapes),
+                      lugs: .some(shape.coverLugs)))
+    }
+
     private func push(_ step: UndoStep) {
         var step = step
         step.slide = project?.bodySlide ?? 0
@@ -594,6 +619,9 @@ final class BodyEditor: ObservableObject {
             // The body may have been slid to another join fret since: that isn't undone here.
             let slid = BP(project.bodySlide - step.slide, 0)
             project.body.shape?.points = step.points.map { $0 + slid }
+            if let c = step.controls { project.body.shape?.controls = c?.map { var k = $0; k.at += slid; return k } }
+            if let c = step.lugs { project.body.shape?.coverLugs = c?.map { var l = $0; if l.control == nil { l.at += slid }; return l } }
+            if let c = step.cavities { project.body.shape?.cavityShapes = c?.map { $0.map { $0 + slid } } }
             if let scale = step.scale { knownScale = scale; measure[.outline] = step.measure?.map { $0 + slid } }
             selected = nil
             return
@@ -648,8 +676,16 @@ final class BodyEditor: ObservableObject {
     }
 
     func scaleOutline(_ shape: BodyShape, by k: Double, xLastFret: Double, undoScale: Double?? = nil) {
-        push(UndoStep(id: shape.id, points: shape.points, scale: undoScale, measure: measure[.outline]))
+        push(UndoStep(id: shape.id, points: shape.points, scale: undoScale, measure: measure[.outline], controls: .some(shape.controls),
+                      cavities: .some(shape.cavityShapes), lugs: .some(shape.coverLugs)))
         project?.body.shape?.points = BodyGeometry.scaled(shape.points, by: k, about: BP(xLastFret, 0))
+        project?.body.shape?.controls = shape.controls?.map { var c = $0; c.at = BP(xLastFret, 0) + (c.at - BP(xLastFret, 0)) * k; return c }
+        project?.body.shape?.coverLugs = shape.coverLugs?.map { l in
+            var k2 = l
+            k2.at = l.control == nil ? BP(xLastFret, 0) + (l.at - BP(xLastFret, 0)) * k : l.at * k
+            return k2
+        }
+        project?.body.shape?.cavityShapes = shape.cavityShapes?.map { BodyGeometry.scaled($0, by: k, about: BP(xLastFret, 0)) }
         measure[.outline] = measure[.outline].map { BodyGeometry.scaled($0, by: k, about: BP(xLastFret, 0)) }
         fitBounds = nil
     }
@@ -870,7 +906,7 @@ struct BodyView: View {
                 .disabled(editor.photo == nil)
                 .help("Show the photo faintly under the outline (this session only; photos are never saved)")
             Text(editor.measuring && editor.mode != .model ? "Click two points, then drag either to adjust it (⇧ for no snapping) · zoom in for accuracy · scroll to zoom · Esc to finish"
-                 : editor.mode == .outline ? "Drag points, pickups and the carves' lines · ⇧-drag a box to pick several · double-click the curve to add · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
+                 : editor.mode == .outline ? "Drag points, pickups, controls, the cavity's handles and the carves' lines · ⇧-drag a box to pick several · double-click an edge to add · click the cavity's outer line for a half circle · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
                  : editor.mode == .model ? "Drag to orbit · ⌘-scroll or pinch to zoom · click two points to measure · FIT to reset"
                                          : "Click to place the current point · drag to pan · scroll to zoom")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
@@ -899,8 +935,8 @@ struct BodyView: View {
         let stem = shape.displayName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
         panel.nameFieldStringValue = "\(stem).\(kind.rawValue)"
         panel.message = "The body outline, 1:1 in mm. X0 = heel end of the board, Y0 = centre line"
-            + (kind == .stl ? ", Z0 = body top." + (project.body.showNeck ? " With the neck pocket cut (NECK is on)." : " No neck pocket (NECK is off).") + " Pickup routs and carves included."
-               : ". The saddle line, pickup routs and carve edges are on their own layers.")
+            + (kind == .stl ? ", Z0 = body top." + (project.body.showNeck ? " With the neck pocket cut (NECK is on)." : " No neck pocket (NECK is off).") + " Pickup routs, control holes and cavity, and carves included."
+               : ". The saddle line, pickup routs, control holes, cavity and carve edges are on their own layers, all as seen from the top.")
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
             switch kind {
@@ -1093,7 +1129,7 @@ struct BodyPanel: View {
                 photoSection
                 if editor.photo != nil { referenceSection; traceSection }
                 shapeSection
-                if project.body.shape != nil { BodyFeatureSections() }
+                if project.body.shape != nil { BodyFeatureSections(editor: editor) }
                 librarySection
             }
             .padding(14)
@@ -1502,7 +1538,7 @@ struct BodyPanel: View {
                     LatchButton(title: "DELETE FROM LIBRARY", on: false, tint: Theme.danger, height: 22) { deleteFromLibrary(shape) }
                 }
             }
-            Text("The library keeps the outline with its pickups and carves (\(library.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))).")
+            Text("The library keeps the outline with its pickups, controls and carves (\(library.url.path.replacingOccurrences(of: NSHomeDirectory(), with: "~"))).")
                 .font(.system(size: 10)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
             if let e = library.lastError {
                 Text(e).font(.system(size: 10.5)).foregroundStyle(Theme.danger)
@@ -1899,10 +1935,14 @@ struct BodyCanvas: View {
         let picked = editor.selection
         let box = editor.box
         let lines = shape?.planLines(board: layout, fit: project.pocket.fit, bassSide: bassSide) ?? []
-        let routable = shape.map { s in
-            Set(s.routs(board: layout, outline: BodyGeometry.counterClockwise(outline),
-                        pocket: showNeck ? NeckPocketToolpath.region(board: layout, neck: project.neck, project.pocket, body: s) : [],
-                        fit: project.pocket.fit, bassSide: bassSide).kept.map { "PICKUP_\($0.pickup.slot.rawValue.uppercased())" })
+        let pocketRegion = showNeck ? shape.map { NeckPocketToolpath.region(board: layout, neck: project.neck, project.pocket, body: $0) } ?? [] : []
+        let routs = shape?.routs(board: layout, outline: BodyGeometry.counterClockwise(outline), pocket: pocketRegion,
+                                 fit: project.pocket.fit, bassSide: bassSide).kept ?? []
+        let routable = Set(routs.map { "PICKUP_\($0.pickup.slot.rawValue.uppercased())" })
+        let controls = shape?.controlPlan(outline: BodyGeometry.counterClockwise(outline),
+                                          blocked: routs.map(\.ring) + (pocketRegion.count > 2 ? [pocketRegion] : [])) ?? ControlPlan()
+        let cavityGrips: [(at: BP, own: Bool)] = shape.map { s in
+            controls.cavities.flatMap { c in editor.handles(c, s).map { (at: $0, own: c.shape != nil) } }
         } ?? []
         let marker = shape.map { $0.bridge ?? BridgeMarker() }
         let scale = layout.params.scaleLength
@@ -1974,7 +2014,7 @@ struct BodyCanvas: View {
                 }
             }
             // Carve edges, pickup routs and the saddle line
-            for line in lines where line.points.count > 1 {
+            for line in lines where line.points.count > 1 && !line.layer.hasPrefix("CONTROL") && line.layer != "CAVITY_COVER" {
                 var path = Path()
                 path.addLines(line.points.map(xf.v))
                 if line.closed { path.closeSubpath() }
@@ -2017,6 +2057,34 @@ struct BodyCanvas: View {
                     }
                 }
             }
+            // The control cavity, dashed for being on the back, and the holes with the knobs' size round them.
+            for c in controls.cavities {
+                let color = c.problem == nil ? Theme.haze : Theme.danger
+                func ring(_ r: [BP]) -> Path { var p = Path(); p.addLines(r.map(xf.v)); p.closeSubpath(); return p }
+                ctx.fill(ring(c.inner), with: .color(color.opacity(0.10)))
+                ctx.stroke(ring(c.inner), with: .color(color), style: StrokeStyle(lineWidth: 1.6, dash: [5, 4]))
+                ctx.stroke(ring(c.cover), with: .color(color.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+            }
+            for d in controls.drills {
+                let color = d.problem == nil ? Theme.offwhite : Theme.danger, q = xf.v(d.control.at)
+                let blade = d.control.kind == .blade
+                let r = max(1.5, d.control.hole / 2 * xf.scale), knob = max(8, (d.control.kind == .toggle ? 9 : 12.6) * xf.scale)
+                func circle(_ r: Double) -> Path { Path(ellipseIn: CGRect(x: q.x - r, y: q.y - r, width: 2 * r, height: 2 * r)) }
+                if blade {
+                    for ring in d.rings {
+                        var p = Path(); p.addLines(ring.map(xf.v)); p.closeSubpath()
+                        ctx.fill(p, with: .color(Theme.obsidian))
+                        ctx.stroke(p, with: .color(color), lineWidth: 1.4)
+                    }
+                } else {
+                    ctx.stroke(circle(knob), with: .color(color.opacity(0.75)), lineWidth: 1.2)
+                    ctx.fill(circle(r), with: .color(Theme.obsidian))
+                    ctx.stroke(circle(r), with: .color(color), lineWidth: 1.6)
+                }
+                let low = blade ? max(8, (d.rings.joined().map { xf.v($0).y }.max() ?? q.y) - q.y) : knob
+                ctx.draw(Text((d.control.kind.isSwitch ? d.control.kind.rawValue : d.control.kind.title).uppercased()).font(Theme.caption(9)).foregroundColor(color),
+                         at: CGPoint(x: q.x, y: q.y + low + 3), anchor: .top)
+            }
             if let marker {
                 let top = xf.v(BP(saddleX, marker.span / 2 + 14)), bottom = xf.v(BP(saddleX, -marker.span / 2 - 14))
                 var tick = Path()
@@ -2030,6 +2098,26 @@ struct BodyCanvas: View {
             for p in pickups {
                 let c = p.centre(board: routLayout)
                 ctx.draw(Text("\(p.slot.rawValue.uppercased())").font(Theme.caption(9)).foregroundColor(Theme.offwhite), at: xf.v(c))
+            }
+            // What the half circles have to keep clear of.
+            if !controls.lugs.isEmpty {
+                for d in controls.drills where d.problem == nil {
+                    var p = Path(); p.addLines(d.control.component.map(xf.v)); p.closeSubpath()
+                    ctx.stroke(p, with: .color(Theme.amber.opacity(0.7)), style: StrokeStyle(lineWidth: 1, dash: [1.5, 2.5]))
+                }
+            }
+            for l in controls.lugs {
+                let color = l.problem == nil && controls.cavities[l.cavity].problem == nil ? Theme.haze : Theme.danger, q = xf.v(l.grip)
+                if l.problem != nil {
+                    var p = Path(); p.addLines(l.circle.map(xf.v)); p.closeSubpath()
+                    ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                }
+                ctx.fill(Path(ellipseIn: CGRect(x: q.x - 3.5, y: q.y - 3.5, width: 7, height: 7)), with: .color(color))
+            }
+            for g in cavityGrips {
+                let q = xf.v(g.at), dot = Path(ellipseIn: CGRect(x: q.x - 3.5, y: q.y - 3.5, width: 7, height: 7))
+                ctx.fill(dot, with: .color(Theme.obsidian))
+                ctx.stroke(dot, with: .color(Theme.haze.opacity(g.own ? 1 : 0.7)), lineWidth: 1.4)
             }
             // Control points
             for (i, p) in pts.enumerated() {
@@ -2070,7 +2158,10 @@ struct BodyCanvas: View {
             }
             .onEnded { g in
                 if editor.measuring, editor.drag == nil { editor.addMeasurePoint(xf.b(g.location)) }
-                if case .pan = editor.drag, hypot(g.translation.width, g.translation.height) < 3 { editor.selection = [] }
+                if case .pan = editor.drag, hypot(g.translation.width, g.translation.height) < 3 {
+                    editor.selection = []
+                    if NSEvent.modifierFlags.isDisjoint(with: [.option, .command]) { addLug(at: g.startLocation, xf: xf) }
+                }
                 editor.drag = nil
                 editor.box = nil
             })
@@ -2112,8 +2203,26 @@ struct BodyCanvas: View {
                     editor.selected = i
                     editor.drag = .point(i)
                 }
-            } else if !flags.contains(.shift), !editor.boxMode, let d = carveGrab(g.startLocation, xf: xf) {
+            } else if !flags.contains(.shift), !editor.boxMode, let l = lugGrab(g.startLocation, xf: xf) {
+                if flags.contains(.option) {
+                    if let s = project.body.shape { editor.pushControls(s) }
+                    project.body.shape?.removeLug(l.lug.id)
+                    editor.drag = .ignore
+                } else {
+                    editor.drag = .lug(l.lug.id, g.startLocation, l.at, moved: false)
+                }
+            } else if !flags.contains(.shift), !editor.boxMode, let grab = cavityGrab(g.startLocation, xf: xf) {
+                if flags.contains(.option) {
+                    removeCavityHandle(grab)
+                    editor.drag = .ignore
+                } else {
+                    editor.drag = .cavity(grab)
+                }
+            } else if !flags.contains(.shift), !editor.boxMode, control(at: g.startLocation, xf: xf) == nil, let d = carveGrab(g.startLocation, xf: xf) {
                 editor.drag = d
+            } else if let s = project.body.shape, !flags.contains(.shift), !editor.boxMode, let c = control(at: g.startLocation, xf: xf) {
+                editor.pushControls(s)
+                editor.drag = .control(c.id, g.startLocation, c.at)
             } else if let s = project.body.shape, !flags.contains(.shift), !editor.boxMode,
                       let p = (s.pickups ?? []).first(where: { Geometry2D.contains($0.ring(board: layout, bassSide: bassSide), xf.b(g.startLocation)) }) {
                 editor.drag = .pickup(p.slot, g.startLocation, p.fromSaddle)
@@ -2135,6 +2244,30 @@ struct BodyCanvas: View {
             // Pickups stay on the centre line, so only the movement along the body counts.
             let d = xf.b(g.location).x - xf.b(start).x
             project.body.shape?[slot]?.fromSaddle = ((from + d) * 10).rounded() / 10
+        case .control(let id, let start, let from):
+            guard let i = project.body.shape?.controls?.firstIndex(where: { $0.id == id }) else { return }
+            let p = from + xf.b(g.location) - xf.b(start)
+            project.body.shape?.controls?[i].at = BP((p.x * 10).rounded() / 10, (p.y * 10).rounded() / 10)
+        case .lug(let id, let start, let from, let moved):
+            guard let s = project.body.shape else { return }
+            if !moved {
+                guard hypot(g.translation.width, g.translation.height) > 2 else { return }
+                editor.pushControls(s)
+                editor.drag = .lug(id, start, from, moved: true)
+            }
+            project.body.shape?.moveLug(id, near: from + xf.b(g.location) - xf.b(start), controlPlan())
+        case .cavity(var grab):
+            guard let s = project.body.shape else { return }
+            if !grab.moved {
+                guard hypot(g.translation.width, g.translation.height) > 2 else { return }
+                editor.pushControls(s)
+                grab.shape = store(grab.handles, as: grab.shape)
+                grab.moved = true
+                editor.drag = .cavity(grab)
+            }
+            guard let n = grab.shape, project.body.shape?.cavityShapes?.indices.contains(n) == true,
+                  project.body.shape!.cavityShapes![n].indices.contains(grab.index) else { return }
+            project.body.shape!.cavityShapes![n][grab.index] = grab.handles[grab.index] + xf.b(g.location) - xf.b(grab.start)
         case .bevelMove(let start, let from):
             guard let s = project.body.shape, var bevel = s.forearm else { return }
             let to = from + xf.b(g.location) - xf.b(start)
@@ -2163,6 +2296,93 @@ struct BodyCanvas: View {
         default:
             break
         }
+    }
+
+    // MARK: The control cavity's handles
+
+    private func controlPlan() -> ControlPlan {
+        guard let s = project.body.shape, s.cavity != nil, !(s.controls ?? []).isEmpty else { return ControlPlan() }
+        let ring = BodyGeometry.counterClockwise(editor.outline(s.points))
+        let pocket = project.body.showNeck ? NeckPocketToolpath.region(board: layout, neck: project.neck, project.pocket, body: s) : []
+        let routs = s.routs(board: layout, outline: ring, pocket: pocket, fit: project.pocket.fit, bassSide: bassSide).kept
+        return s.controlPlan(outline: ring, blocked: routs.map(\.ring) + (pocket.count > 2 ? [pocket] : []))
+    }
+
+    /// A half circle standing in a cavity: its dot, or anywhere on it.
+    private func lugGrab(_ q: CGPoint, xf: CanvasXf) -> ControlPlan.Lug? {
+        let plan = controlPlan(), p = xf.b(q)
+        func far(_ l: ControlPlan.Lug) -> Double { let v = xf.v(l.grip); return hypot(v.x - q.x, v.y - q.y) }
+        guard let l = plan.lugs.min(by: { far($0) < far($1) }) else { return nil }
+        if let h = cavityGrab(q, xf: xf) {
+            let v = xf.v(h.handles[h.index])
+            if hypot(v.x - q.x, v.y - q.y) <= far(l) { return nil }
+        }
+        return far(l) < 8 || (simd_distance(p, l.at) < l.lug.radius && Geometry2D.contains(plan.cavities[l.cavity].wall, p) && control(at: q, xf: xf) == nil) ? l : nil
+    }
+
+    /// A click on a cover's edge adds a half circle to the wall there; one nearer the wall itself is for its handles.
+    private func addLug(at q: CGPoint, xf: CanvasXf) {
+        guard let s = project.body.shape, !editor.boxMode else { return }
+        let plan = controlPlan(), p = xf.b(q)
+        guard plan.cavities.contains(where: { c in
+            let d = Geometry2D.ringDistance(c.cover, p)
+            return d * xf.scale < 7 && d < Geometry2D.ringDistance(c.wall, p)
+        }) else { return }
+        editor.pushControls(s)
+        project.body.shape?.addLug(near: p, plan)
+    }
+
+    private func cavityGrab(_ q: CGPoint, xf: CanvasXf) -> BodyEditor.CavityGrab? {
+        guard let s = project.body.shape else { return nil }
+        var best: (d: Double, grab: BodyEditor.CavityGrab)?
+        for c in controlPlan().cavities {
+            let handles = editor.handles(c, s)
+            for (i, h) in handles.enumerated() {
+                let v = xf.v(h), d = hypot(v.x - q.x, v.y - q.y)
+                if d < 8, d < best?.d ?? .infinity { best = (d, .init(shape: c.shape, handles: handles, index: i, start: q)) }
+            }
+        }
+        return best?.grab
+    }
+
+    /// Puts a cavity's handles in the body: over its hand-made shape `n`, or as a new one. Returns which it is.
+    @discardableResult private func store(_ handles: [BP], as n: Int?) -> Int {
+        project.body.shape?.shapeCavity(handles, as: n) ?? 0
+    }
+
+    private func removeCavityHandle(_ grab: BodyEditor.CavityGrab) {
+        guard grab.handles.count > 4, let s = project.body.shape else { return }
+        editor.pushControls(s)
+        var h = grab.handles
+        h.remove(at: grab.index)
+        store(h, as: grab.shape)
+    }
+
+    /// Adds a handle where a cavity's edge was double-clicked. False when no edge is there.
+    private func insertCavityHandle(at q: CGPoint, xf: CanvasXf) -> Bool {
+        guard let s = project.body.shape else { return false }
+        if cavityGrab(q, xf: xf) != nil || lugGrab(q, xf: xf) != nil { return true }
+        let p = xf.b(q)
+        guard let c = controlPlan().cavities.first(where: { let d = Geometry2D.ringDistance($0.wall, p); return d * xf.scale < 8 && d <= Geometry2D.ringDistance($0.cover, p) }) else { return false }
+        var h = editor.handles(c, s)
+        h.insert(p, at: min(h.count, BodyGeometry.insertionIndex(h, near: p) + 1))
+        editor.pushControls(s)
+        store(h, as: c.shape)
+        return true
+    }
+
+    /// The knob or switch under the pointer.
+    private func control(at q: CGPoint, xf: CanvasXf) -> BodyControl? {
+        var best: (d: Double, c: BodyControl)?
+        for c in project.body.shape?.controls ?? [] {
+            // A blade is grabbed anywhere along it.
+            let half: Double = c.kind == .blade ? max(c.slotLength, c.screwSpan) / 2 : 0
+            let p = xf.b(q), t: Double = min(half, max(-half, simd_dot(p - c.at, c.along)))
+            let v = xf.v(c.at + c.along * t), d: Double = hypot(v.x - q.x, v.y - q.y)
+            let size: Double = (c.kind == .toggle ? 9 : c.kind == .blade ? 5 : 12.6) * xf.scale
+            if d < max(9, size), d < best?.d ?? .infinity { best = (d, c) }
+        }
+        return best?.c
     }
 
     private static let turnHandles = [0.15, 0.85]
@@ -2235,7 +2455,7 @@ struct BodyCanvas: View {
     }
 
     private func insertPoint(at q: CGPoint, xf: CanvasXf) {
-        guard let shape = project.body.shape, hit(q, xf: xf) == nil else { return }
+        guard let shape = project.body.shape, hit(q, xf: xf) == nil, !insertCavityHandle(at: q, xf: xf) else { return }
         let p = xf.b(q)
         // Only near the curve.
         let ring = editor.outline(shape.points)

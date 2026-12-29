@@ -58,7 +58,37 @@ public struct PickupStyle: Codable, Equatable, Sendable {
     public init() {}
 }
 
-/// Saved with the project. Everything but the nut starts off, so older projects look as they did.
+/// The knobs, all alike, and the switch's lever with them.
+public enum KnobStyle: String, Codable, CaseIterable, Sendable {
+    case black, amber, cream, nickel, chrome, gold, blackMetal, off
+    public var title: String {
+        switch self {
+        case .black: "Top hat: black"
+        case .amber: "Top hat: amber"
+        case .cream: "Top hat: cream"
+        case .nickel: "Metal dome: nickel"
+        case .chrome: "Metal dome: chrome"
+        case .gold: "Metal dome: gold"
+        case .blackMetal: "Metal dome: black"
+        case .off: "Off"
+        }
+    }
+    var metal: MetalFinish? {
+        switch self {
+        case .nickel: .nickel
+        case .chrome: .chrome
+        case .gold: .gold
+        case .blackMetal: .black
+        default: nil
+        }
+    }
+    var material: HardwareMaterial {
+        if let metal { return .metal(metal) }
+        return .plastic(self == .amber ? RGB(0.62, 0.30, 0.05) : self == .cream ? RGB(0.87, 0.82, 0.66) : RGB(0.035, 0.035, 0.04))
+    }
+}
+
+/// Saved with the project. Everything but the nut and the knobs starts off, so older projects look as they did.
 public struct Hardware: Codable, Equatable, Sendable {
     public var neckPickup = PickupStyle()
     public var middlePickup = PickupStyle()
@@ -68,6 +98,9 @@ public struct Hardware: Codable, Equatable, Sendable {
     public var bridgeFinish = MetalFinish.chrome
     public var strapPins: MetalFinish? = nil
     public var boneNut = true
+    /// nil, as in projects saved before there were knobs, is the black top hat.
+    public var knobs: KnobStyle? = nil
+    public var knobStyle: KnobStyle { knobs ?? .black }
     public init() {}
 
     public subscript(slot: Pickup.Slot) -> PickupStyle {
@@ -318,7 +351,7 @@ public struct HardwareModel: Sendable {
             case .p90: (35, 86.5, 8.5)
             case .single: (19, 75.5, 9.4)
             }
-            let w = max(p.width, inner.w) + 7, l = max(p.length + (p.kind == .humbucker ? 14 : 0), inner.l) + 8
+            let w = max(p.width, inner.w) + 7, l = max(p.overall, inner.l) + 8
             let height = max(2, min(top - 1.5, 4.5))
             b.frame(box(0, 0, w, l, 7), box(0, 0, inner.w, inner.l, inner.r), 0, height, ring.material)
             for dx in [-1.0, 1] {
@@ -362,6 +395,61 @@ public struct HardwareModel: Sendable {
             b.slab(box(0, 0, 17.5, 74, 8.7), top - 1.6, top, .plastic(black), ease: 0.3)
             for y in poles { b.disc(at(0, y), top - 0.4, top + 0.8, radius: 2.4, .metal(.nickel)) }
         }
+    }
+
+    // MARK: Knobs and switch
+
+    /// A knob or a switch on each control that the body has a hole for.
+    public func controls(_ style: KnobStyle) -> [HardwarePart] {
+        guard let body, let all = body.controls, !all.isEmpty, style != .off else { return [] }
+        let ring = BodyGeometry.counterClockwise(body.outline())
+        let fields = body.carveFields(board: L, outline: ring, bassSide: bassSide)
+        var b = HardwareBuilder()
+        for c in all where Geometry2D.contains(ring, c.at) {
+            // On the wood, where a carve has lowered it.
+            let z = -max(fields.top?.depth(at: c.at) ?? 0, fields.access?.depth(at: c.at) ?? 0)
+            switch c.kind {
+            case .volume, .tone: knob(c.at, z, style, &b)
+            case .toggle: toggle(c.at, z, style, &b)
+            case .blade: blade(c, z, style, &b)
+            }
+        }
+        return b.all
+    }
+
+    private func knob(_ c: SIMD2<Double>, _ z: Double, _ style: KnobStyle, _ b: inout HardwareBuilder) {
+        // Radius and height up the side: a skirted top hat, or a straight metal barrel with a domed top.
+        let side: [(r: Double, h: Double)] = style.metal == nil
+            ? [(12.6, 0.8), (12.6, 2.4), (10.6, 4.6), (9.4, 13.4), (8.6, 14.4)]
+            : [(9.3, 0.8), (9.5, 1.4), (9.5, 14.2), (8.6, 16), (6.2, 17), (3, 17.5)]
+        b.loft(side.map { s in ControlCavity.circle(c, s.r, sides: 48).map { SIMD3($0.x, $0.y, z + s.h) } }, style.material)
+        // The pointer line, toward the neck.
+        let ivory = HardwareMaterial.plastic(style == .cream ? RGB(0.12, 0.1, 0.08) : RGB(0.93, 0.89, 0.79))
+        let top = z + (style.metal == nil ? 14.4 : 16.4)
+        b.slab(HardwareBuilder.rounded(c + SIMD2(4.6, 0), 6.4, 1.1, radius: 0.4), top - 0.6, top + 0.15, ivory, ease: 0.05)
+    }
+
+    private func toggle(_ c: SIMD2<Double>, _ z: Double, _ style: KnobStyle, _ b: inout HardwareBuilder) {
+        let metal = HardwareMaterial.metal(style.metal ?? .nickel)
+        b.disc(c, z, z + 1, radius: 9, metal)
+        b.disc(c, z + 1, z + 4, radius: 6.4, metal)
+        let foot = SIMD3(c.x, c.y, z + 3.5), lean = simd_normalize(SIMD3(0.32, 0, 1))
+        b.rod(foot, foot + lean * 11, radius: 1.5, metal)
+        b.rod(foot + lean * 9, foot + lean * 20, radius: 3.4, style.metal == nil ? style.material : .plastic(RGB(0.93, 0.89, 0.79)))
+    }
+
+    /// The screws, and the flat lever out of the slot with its tip, set to one end.
+    private func blade(_ c: BodyControl, _ z: Double, _ style: KnobStyle, _ b: inout HardwareBuilder) {
+        let metal = HardwareMaterial.metal(style.metal ?? .nickel), u = c.along, turn = (c.angle ?? 0) * .pi / 180
+        for p in c.screwPlaces { b.disc(p, z, z + 1.4, radius: c.screwDiameter / 2 + 1.6, metal) }
+        let swing = max(0, c.slotLength / 2 - 4.5), thick = min(1.6, c.hole * 0.7)
+        func section(_ h: Double, _ w: Double, _ t: Double) -> [SIMD3<Double>] {
+            // It leans outward as it rises.
+            HardwareBuilder.rounded(c.at + u * (swing + h * 0.18), w, t, radius: t * 0.45, angle: turn).map { SIMD3($0.x, $0.y, z + h) }
+        }
+        b.loft([section(0, 6, thick), section(9, 5.4, thick)], metal)
+        let tip = style.metal == nil ? style.material : HardwareMaterial.plastic(RGB(0.93, 0.89, 0.79))
+        b.loft([section(7, 7.5, 4.6), section(8, 8.4, 5.6), section(15, 7.4, 5), section(19, 5.8, 4), section(20, 4.2, 2.8)], tip)
     }
 
     // MARK: Bridge

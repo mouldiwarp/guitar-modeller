@@ -138,7 +138,7 @@ final class ProjectController: ObservableObject {
 
     func slideBodyToJoin() {
         guard let shape = body.shape, let d = shape.slide(toJoinAt: neck.bodyJoinFret, board: model.layout, fit: pocket.fit), abs(d) > 1e-6 else { return }
-        body.shape?.points = shape.points.map { $0 + SIMD2(d, 0) }
+        body.shape?.slide(by: SIMD2(d, 0))
         bodySlide += d
     }
 

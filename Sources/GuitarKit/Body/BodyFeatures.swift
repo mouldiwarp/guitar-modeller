@@ -48,7 +48,32 @@ public struct Pickup: Codable, Equatable, Sendable, Identifiable {
     public var width: Double
     public var length: Double
     public var depth: Double
+    // The finer points of its shape; optional, so routs saved without them still open (as the typical shape).
+    /// Corner radius.
+    public var corner: Double?
+    /// A humbucker's tabs for its legs and height screws: their width along the strings, and how far each sticks out.
+    public var tabWidth: Double?
+    public var tabLength: Double?
     public var id: Slot { slot }
+
+    public var cornerRadius: Double {
+        get { corner ?? (kind == .humbucker ? 3 : kind == .p90 ? 8 : max(0, min(width, length) / 2 - 0.05)) }
+        set { corner = newValue }
+    }
+    public var tabs: (width: Double, length: Double) { kind == .humbucker ? (tabWidth ?? 13, tabLength ?? 7) : (0, 0) }
+    /// Its whole length across the strings, tabs included.
+    public var overall: Double { length + 2 * max(0, tabs.length) }
+
+    /// Takes the size and shape of another, but not its place.
+    public mutating func copyShape(of p: Pickup) {
+        width = p.width; length = p.length; depth = p.depth
+        corner = p.corner; tabWidth = p.tabWidth; tabLength = p.tabLength
+    }
+    /// Back to the typical size and shape for its kind.
+    public mutating func resetShape() {
+        (width, length, depth) = kind.size
+        corner = nil; tabWidth = nil; tabLength = nil
+    }
 
     public init(slot: Slot, kind: Kind, fromSaddle: Double, slant: Double = 0) {
         self.slot = slot; self.kind = kind; self.fromSaddle = fromSaddle; self.slant = slant
@@ -103,21 +128,24 @@ public struct Pickup: Codable, Equatable, Sendable, Identifiable {
 
     /// The rout's plan outline, counter-clockwise. A humbucker has a tab at each end for the height screws.
     public func ring(board L: FretboardLayout, bassSide: Double = BodyTrace.bassSideY) -> [SIMD2<Double>] {
-        let u = max(5, width) / 2, v = max(10, length) / 2
-        var local: [SIMD2<Double>]
-        var radius = 3.0
-        switch kind {
-        case .humbucker:
-            let e = min(6.5, u - 2), ear = v + 7
-            local = [[-u, -v], [-e, -v], [-e, -ear], [e, -ear], [e, -v], [u, -v], [u, v], [e, v], [e, ear], [-e, ear], [-e, v], [-u, v]]
-        case .p90, .single:
-            local = [[-u, -v], [u, -v], [u, v], [-u, v]]
-            radius = kind == .single ? min(u, v) - 0.05 : 8
-        }
-        local = Self.rounded(local, radius: radius)
         // Positive slant: the treble end (away from the bass side) moves toward the bridge (-X).
         let a = -slant * .pi / 180 * bassSide, c = cos(a), s = sin(a), o = centre(board: L)
-        return local.map { o + SIMD2(c * $0.x - s * $0.y, s * $0.x + c * $0.y) }
+        return shapeRing.map { o + SIMD2(c * $0.x - s * $0.y, s * $0.x + c * $0.y) }
+    }
+
+    /// The same about its own middle, not slanted: X along the strings.
+    public var shapeRing: [SIMD2<Double>] {
+        let u = max(5, width) / 2, v = max(10, length) / 2
+        let local: [SIMD2<Double>]
+        let radius = max(0, min(cornerRadius, min(u, v) - 0.05))
+        let e = min(max(2, tabs.width) / 2, u - 2), ear = v + tabs.length
+        switch kind {
+        case .humbucker where tabs.length > 0.1:
+            local = [[-u, -v], [-e, -v], [-e, -ear], [e, -ear], [e, -v], [u, -v], [u, v], [e, v], [e, ear], [-e, ear], [-e, v], [-u, v]]
+        default:
+            local = [[-u, -v], [u, -v], [u, v], [-u, v]]
+        }
+        return Self.rounded(local, radius: radius)
     }
 
     /// The convex corners of a counter-clockwise polygon rounded to `radius` (or as much as the edges allow).
@@ -398,7 +426,7 @@ public struct CarveField: Sendable {
 }
 
 extension BodyShape {
-    public var hasFeatures: Bool { !(pickups ?? []).isEmpty || (forearm?.depth ?? 0) > 0 || (belly?.depth ?? 0) > 0 || (access?.depth ?? 0) > 0 }
+    public var hasFeatures: Bool { !(pickups ?? []).isEmpty || (forearm?.depth ?? 0) > 0 || (belly?.depth ?? 0) > 0 || (access?.depth ?? 0) > 0 || !(controls ?? []).isEmpty }
 
     public subscript(slot: Pickup.Slot) -> Pickup? {
         get { pickups?.first { $0.slot == slot } }
@@ -458,7 +486,14 @@ extension BodyShape {
         for p in pickups ?? [] {
             out.append(PlanLine(layer: "PICKUP_\(p.slot.rawValue.uppercased())", points: p.ring(board: L, bassSide: bassSide), closed: true))
         }
-        let fields = carveFields(board: L, fit: fit, outline: BodyGeometry.counterClockwise(outline()), bassSide: bassSide)
+        let ring = BodyGeometry.counterClockwise(outline())
+        let plan = controlPlan(outline: ring, blocked: (pickups ?? []).map { $0.ring(board: L, bassSide: bassSide) })
+        for r in plan.drills.flatMap(\.rings) { out.append(PlanLine(layer: "CONTROL_HOLES", points: r, closed: true)) }
+        for c in plan.cavities {
+            out.append(PlanLine(layer: "CONTROL_CAVITY", points: c.inner, closed: true))
+            if (cavity?.recess ?? 0) >= 0.1 { out.append(PlanLine(layer: "CAVITY_COVER", points: c.cover, closed: true)) }
+        }
+        let fields = carveFields(board: L, fit: fit, outline: ring, bassSide: bassSide)
         if let f = fields.top { out.append(PlanLine(layer: "FOREARM_CARVE", points: [f.line.0, f.line.1], closed: false)) }
         if let f = fields.back { out.append(PlanLine(layer: "BELLY_CARVE", points: f.boundary(), closed: false)) }
         if let f = fields.access { out.append(PlanLine(layer: "ACCESS_CARVE", points: f.boundary(), closed: false)) }

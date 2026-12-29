@@ -29,6 +29,7 @@ final class GuitarLook: ObservableObject {
         let model = HardwareModel(board: layout, strings: markers.strings, body: shape, neckZ: neckZ)
         var onBody = model.pickups(hardware)
         if shape != nil, let kind = hardware.bridge { onBody += model.bridgeParts(kind, hardware.bridgeFinish) }
+        onBody += model.controls(hardware.knobStyle)
         if let pins = hardware.strapPins { onBody += model.strapPins(pins) }
         bodyHardware = Finishing.node(onBody)
         nut = Finishing.node(hardware.boneNut ? model.nut(slot: nutSlot, ledge: params.nutLedge(fenderNut: layout.params.fenderNut)) : [])
@@ -233,6 +234,11 @@ struct HardwareControls: View {
         if project.hardware.bridge != nil {
             choice("Metal", project.hardware.bridgeFinish.title) {
                 ForEach(MetalFinish.allCases, id: \.self) { m in Button(m.title) { project.hardware.bridgeFinish = m } }
+            }
+        }
+        if !(project.body.shape?.controls ?? []).isEmpty {
+            choice("Knobs", project.hardware.knobStyle.title) {
+                ForEach(KnobStyle.allCases, id: \.self) { k in Button(k.title) { project.hardware.knobs = k } }
             }
         }
         optional("Tuners", \.tuners, MetalFinish.allCases, \.title)

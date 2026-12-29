@@ -1,15 +1,17 @@
 import SwiftUI
 import GuitarKit
 
-/// What goes onto the body once its outline is settled: the bridge position, pickups and comfort carves.
+/// What goes onto the body once its outline is settled: the bridge position, pickups, controls and comfort carves.
 struct BodyFeatureSections: View {
     @EnvironmentObject var store: ModelStore
     @EnvironmentObject var project: ProjectController
+    let editor: BodyEditor
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             bridgeSection
             pickupSection
+            ControlSection(editor: editor)
             carveSection
         }
     }
@@ -60,7 +62,7 @@ struct BodyFeatureSections: View {
             ForEach([Pickup.Slot.neck, .middle, .bridge], id: \.self) { slot in
                 PickupRow(slot: slot)
             }
-            note("Drag a pickup on the outline to move it, use its slider, or type either distance: from the scale-length line (the saddle line with Setback at 0) to the near edge of the cavity, or from the cavity to the heel pocket. Rout sizes are typical ones: check them against the pickup you will fit.")
+            note("Drag a pickup on the outline to move it, use its slider, or type either distance: from the scale-length line (the saddle line with Setback at 0) to the near edge of the cavity, or from the cavity to the heel pocket. Rout sizes are typical ones: check them against the pickup you will fit with ROUT SHAPE.")
         }
     }
 
@@ -93,7 +95,7 @@ private struct PickupRow: View {
     @EnvironmentObject var store: ModelStore
     @EnvironmentObject var project: ProjectController
     let slot: Pickup.Slot
-    @State private var showSize = false
+    @State private var showShape = false
 
     private var pickup: Pickup? { project.body.shape?[slot] }
 
@@ -126,12 +128,9 @@ private struct PickupRow: View {
                 }
                 NumberField(title: "Slant", value: value(\.slant), unit: "°")
                     .help("Turns the pickup so its treble end is nearer the bridge.")
-                LatchButton(title: showSize ? "HIDE ROUT SIZE" : "ROUT SIZE", on: showSize, tint: Theme.haze, height: 18) { showSize.toggle() }
-                if showSize {
-                    NumberField(title: "Width", value: value(\.width))
-                    NumberField(title: "Length", value: value(\.length))
-                    NumberField(title: "Depth", value: value(\.depth))
-                }
+                LatchButton(title: "ROUT SHAPE…", on: false, tint: Theme.haze, height: 20) { showShape = true }
+                    .help("Opens this rout on its own, drawn large with its dimensions, to check and change its size and shape.")
+                    .sheet(isPresented: $showShape) { RoutSheet(slot: slot).environmentObject(project) }
             }
         }
     }
@@ -166,6 +165,161 @@ private struct PickupRow: View {
 
     private func value(_ key: WritableKeyPath<Pickup, Double>) -> Binding<Double> {
         Binding(get: { pickup?[keyPath: key] ?? 0 }, set: { project.body.shape?[slot]?[keyPath: key] = $0 })
+    }
+}
+
+/// Knobs and switches, and the cavity behind them.
+private struct ControlSection: View {
+    @EnvironmentObject var store: ModelStore
+    @EnvironmentObject var project: ProjectController
+    let editor: BodyEditor
+
+    private var controls: [BodyControl] { project.body.shape?.controls ?? [] }
+    private var bassSide: Double { BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionLabel("Knobs and switches")
+            HStack(spacing: 4) {
+                ForEach([BodyControl.Kind.volume, .tone, .toggle], id: \.self) { kind in
+                    LatchButton(title: "+ \(kind.isSwitch ? "SWITCH" : kind.title.uppercased())", on: false, tint: Theme.gold, height: 22) { add(kind) }
+                }
+            }
+            ForEach(controls) { c in row(c) }
+            if !controls.isEmpty {
+                LampCheck(text: "Control cavity (back)", on: Binding(get: { project.body.shape?.cavity != nil },
+                                                                     set: { project.body.shape?.cavity = $0 ? ControlCavity() : nil }))
+                if project.body.shape?.cavity != nil {
+                    slider("Reach", \.reach, 10...45, "From the middle of each control to the cavity's wall.")
+                    slider("Top wood", \.roof, 2...20, "Wood left between the top and the cavity, which the controls are bolted through. Check it against your pots' and switch's thread length.")
+                    slider("Ledge", \.ledge, 2...15, "How wide the ledge for the cover is, all round the cavity.")
+                    slider("Cover", \.recess, 0...6, "How deep the cover is let into the back: its thickness. 0 leaves the ledge off.")
+                    slider("Share", \.join, 0...200, "Controls no further apart than this share one cavity. One further off gets its own.")
+                    if project.body.shape?.cavityShapes != nil {
+                        LatchButton(title: "BACK TO THE AUTOMATIC SHAPE", on: false, height: 20) {
+                            if let s = project.body.shape { editor.pushControls(s) }
+                            project.body.shape?.automaticCavities()
+                        }
+                        note("Shaped by hand: the cavity stays where it is when the controls move, and Reach and Share no longer change it.")
+                    } else {
+                        note("Drag the round handles on the cavity's edge to shape it by hand. Double-click the edge to add one, ⌥-click one to remove it.")
+                    }
+                    lugRows
+                }
+            }
+            Text("Each knob or toggle switch is a hole from the top right through the body, 6 mm unless you change it. A blade switch is a slot with two screw holes: its sizes are typical, so check them against yours. Drag them on the outline. The cavity follows them. Choose the knobs' look in step 4 (Guitar).")
+                .font(.system(size: 10.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 10.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var lugs: [CoverLug] { project.body.shape?.coverLugs ?? [] }
+
+    /// Why any of the half circles can't be cut.
+    private var problems: [UUID: String] {
+        guard !lugs.isEmpty, let s = project.body.shape else { return [:] }
+        let ring = BodyGeometry.counterClockwise(s.outline())
+        let pocket = project.body.showNeck ? NeckPocketToolpath.region(board: store.layout, neck: project.neck, project.pocket, body: s) : []
+        let routs = s.routs(board: store.layout, outline: ring, pocket: pocket, fit: project.pocket.fit, bassSide: bassSide).kept
+        let plan = s.controlPlan(outline: ring, blocked: routs.map(\.ring) + (pocket.count > 2 ? [pocket] : []))
+        return Dictionary(uniqueKeysWithValues: plan.lugs.compactMap { l in l.problem.map { (l.lug.id, $0) } })
+    }
+
+    @ViewBuilder private var lugRows: some View {
+        let problems = problems
+        FieldCaption("Half circles for the cover")
+        if lugs.count > 1 {
+            NumberField(title: "Radius, all", value: Binding(get: { lugs.first?.radius ?? CoverLug.standardRadius }, set: { v in
+                for i in lugs.indices { project.body.shape?.coverLugs?[i].radius = clamp(v, CoverLug.radii) }
+            }))
+        }
+        ForEach(Array(lugs.enumerated()), id: \.element.id) { n, l in
+            HStack(spacing: 6) {
+                NumberField(title: "Radius \(n + 1)", value: Binding(get: { lugs.first { $0.id == l.id }?.radius ?? l.radius }, set: { v in
+                    if let i = lugs.firstIndex(where: { $0.id == l.id }) { project.body.shape?.coverLugs?[i].radius = clamp(v, CoverLug.radii) }
+                }))
+                LatchButton(title: "REMOVE", on: false, tint: Theme.danger, height: 18) {
+                    if let s = project.body.shape { editor.pushControls(s) }
+                    project.body.shape?.removeLug(l.id)
+                }
+                .frame(width: 66)
+            }
+            if let problem = problems[l.id] {
+                Text(problem).font(.system(size: 10.5)).foregroundStyle(Theme.danger).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        note("Click the outer dashed line, the cover's edge, to leave a half circle of wood standing in the cavity there, level with the ledge, for a magnet or a screw. Drag its dot along the wall; ⌥-click it to remove it. It keeps clear of the dotted outlines: full-size (24 mm) pots, not minis, and the switches.")
+    }
+
+    private func row(_ c: BodyControl) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(c.kind.title.uppercased()).font(Theme.caption(10.5)).tracking(1).foregroundStyle(Theme.amber)
+                Spacer()
+                LatchButton(title: "REMOVE", on: false, tint: Theme.danger, height: 18) {
+                    if let s = project.body.shape { editor.pushControls(s) }
+                    project.body.shape?.removeControl(c.id)
+                }
+                .frame(width: 66)
+            }
+            if c.kind.isSwitch {
+                HStack(spacing: 4) {
+                    ForEach([BodyControl.Kind.toggle, .blade], id: \.self) { kind in
+                        LatchButton(title: kind.rawValue.uppercased(), on: c.kind == kind, height: 20) {
+                            if let i = controls.firstIndex(where: { $0.id == c.id }) { project.body.shape?.controls?[i].become(kind) }
+                        }
+                    }
+                }
+            }
+            NumberField(title: c.kind == .blade ? "Slot width" : "Hole", value: value(c, get: { $0.hole }, set: { $0.hole = min(BodyControl.holes.upperBound, max(BodyControl.holes.lowerBound, $1)) }))
+            if c.kind == .blade {
+                NumberField(title: "Slot length", value: value(c, get: { $0.slotLength }, set: { $0.length = clamp($1, BodyControl.lengths) }))
+                NumberField(title: "Between screws", value: value(c, get: { $0.screwSpan }, set: { $0.screws = clamp($1, BodyControl.screwSpans) }))
+                    .help("Between the middles of the two screw holes. 0 leaves them out.")
+                NumberField(title: "Screw hole", value: value(c, get: { $0.screwDiameter }, set: { $0.screwHole = clamp($1, BodyControl.screwHoles) }))
+                NumberField(title: "Angle", value: value(c, get: { -($0.angle ?? 0) * bassSide }, set: { $0.angle = clamp(-$1 * bassSide, -180...180) }), unit: "°")
+                    .help("0 is in line with the strings. Above zero turns its neck end toward the treble side.")
+            }
+            NumberField(title: "From saddle line", value: value(c, get: { $0.at.x - saddle }, set: { $0.at.x = $1 + saddle }))
+                .help("Along the body from the saddle line: above zero toward the neck, below zero toward the tail.")
+            NumberField(title: "From centre line", value: value(c, get: { -$0.at.y * bassSide }, set: { $0.at.y = -$1 * bassSide }))
+                .help("Above zero on the treble side, below zero on the bass side.")
+        }
+    }
+
+    private func clamp(_ v: Double, _ r: ClosedRange<Double>) -> Double { min(r.upperBound, max(r.lowerBound, v)) }
+
+    private var saddle: Double { (project.body.shape?.bridge ?? BridgeMarker()).x(store.layout) }
+
+    private func value(_ c: BodyControl, get: @escaping (BodyControl) -> Double, set: @escaping (inout BodyControl, Double) -> Void) -> Binding<Double> {
+        Binding(get: { (get(controls.first { $0.id == c.id } ?? c) * 100).rounded() / 100 },
+                set: { v in
+                    guard let i = controls.firstIndex(where: { $0.id == c.id }) else { return }
+                    set(&project.body.shape!.controls![i], v)
+                })
+    }
+
+    private func add(_ kind: BodyControl.Kind) {
+        guard let shape = project.body.shape else { return }
+        let pocket = NeckPocketToolpath.region(board: store.layout, neck: project.neck, project.pocket, body: shape)
+        let blocked = (shape.pickups ?? []).map { $0.ring(board: store.layout, bassSide: bassSide) } + [pocket]
+        let at = shape.placeForControl(kind, board: store.layout, blocked: blocked, bassSide: bassSide)
+        if controls.isEmpty, shape.cavity == nil { project.body.shape?.cavity = ControlCavity() }
+        project.body.shape?.controls = controls + [BodyControl(kind, at: at)]
+    }
+
+    private func slider(_ name: String, _ key: WritableKeyPath<ControlCavity, Double>, _ range: ClosedRange<Double>, _ help: String) -> some View {
+        let value = Binding(get: { (project.body.shape?.cavity ?? ControlCavity())[keyPath: key] },
+                            set: { project.body.shape?.cavity?[keyPath: key] = $0 })
+        return HStack(spacing: 6) {
+            FieldCaption(name).frame(width: 62, alignment: .leading)
+            LevelSlider(value: value, range: range).frame(height: 18)
+            SliderValueBox(value: value, range: range, decimals: 1, unit: "mm")
+        }
+        .help(help)
     }
 }
 

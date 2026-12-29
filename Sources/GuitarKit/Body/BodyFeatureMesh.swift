@@ -12,18 +12,43 @@ extension BodyShape {
         let ring = BodyGeometry.counterClockwise(outline)
         let routs = routs(board: L, outline: ring, pocket: depth > 0 ? pocket : [], fit: fit, bassSide: bassSide).kept
         let fields = carveFields(board: L, fit: fit, outline: ring, bassSide: bassSide)
+        let controls = controlPlan(board: L, outline: ring, routs: routs.map(\.ring), pocket: depth > 0 ? pocket : [], fields: fields)
+        // Only the holes and cavities that can be cut, the cavities told which of those holes open into them.
+        let holes = controls.drills.indices.filter { controls.drills[$0].problem == nil }.flatMap { i in controls.drills[i].rings.map { (drill: i, ring: $0) } }
+        let cavities = controls.cavities.filter { $0.problem == nil }.map { c in
+            BodyGeometry.BackCavity(inner: c.inner, cover: c.cover, roof: max(2, cavity?.roof ?? 6), recess: (cavity?.recess ?? 0) < 0.1 ? 0 : cavity!.recess,
+                                    holes: holes.indices.filter { c.drills.contains(holes[$0].drill) })
+        }
         return BodyGeometry.featureSolid(outline: ring, thickness: thickness, pocket: pocket, depth: depth,
                                          routs: routs.map { ($0.ring, $0.pickup.depth) },
+                                         holes: holes.map(\.ring), cavities: cavities,
                                          top: fields.top.map { f in { f.depth(at: $0) } }, crease: fields.top?.line,
                                          scoop: fields.access.map { f in { f.depth(at: $0) } }, scoopLine: fields.access?.boundary() ?? [],
                                          back: fields.back.map { f in { f.depth(at: $0) } })
     }
 }
 
+extension BodyShape {
+    func controlPlan(board L: FretboardLayout, outline ring: [SIMD2<Double>], routs: [[SIMD2<Double>]], pocket: [SIMD2<Double>],
+                     fields: (top: BevelField?, back: CarveField?, access: AccessField?)) -> ControlPlan {
+        controlPlan(outline: ring, blocked: routs + (pocket.count > 2 ? [pocket] : []),
+                    top: fields.top == nil && fields.access == nil ? nil : { max(fields.top?.depth(at: $0) ?? 0, fields.access?.depth(at: $0) ?? 0) },
+                    back: fields.back.map { f in { f.depth(at: $0) } })
+    }
+}
+
 extension BodyGeometry {
-    /// `routs` must lie inside the outline, clear of the pocket and each other. `top` and `back` give the wood removed
+    /// A cavity in the back up to `roof` below the top, with a ledge `recess` below the back between `cover` and `inner`
+    /// (the same ring when there is no recess). `holes` are the drilled holes that open into it.
+    struct BackCavity {
+        var inner: [P], cover: [P], roof: Double, recess: Double, holes: [Int]
+    }
+
+    /// `routs` must lie inside the outline, clear of the pocket and each other, and so must `holes` (drilled right through) and
+    /// `cavities`. `top` and `back` give the wood removed
     /// from each face at a plan point, and `scoop` more off the top, within `scoopLine`: the deeper of the two is cut.
     static func featureSolid(outline: [P], thickness T: Double, pocket: [P], depth: Double, routs: [([P], Double)],
+                             holes: [[P]] = [], cavities: [BackCavity] = [],
                              top bevel: ((P) -> Double)?, crease: (P, P)?, scoop: ((P) -> Double)?, scoopLine: [P], back: ((P) -> Double)?) -> IndexedMesh? {
         let D = min(depth, T - 0.5)
         let step = 3.0
@@ -67,10 +92,33 @@ extension BodyGeometry {
             rims.append((ids, deep))
             for k in ids.indices { holeEdges.append((ids[(k + 1) % ids.count], ids[k])) }
         }
+        // Holes and back cavities, whose rings are shared by every level they pass through.
+        let routEnd = ov.pts.count
+        func add(_ r: [P]) -> [Int] {
+            let dense = ready(counterClockwise(r))
+            ov.pts += dense
+            return Array((ov.pts.count - dense.count)..<ov.pts.count)
+        }
+        func forward(_ ids: [Int]) -> [(Int, Int)] { ids.indices.map { (ids[$0], ids[($0 + 1) % ids.count]) } }
+        func hole(_ ids: [Int]) -> [(Int, Int)] { forward(ids).map { ($0.1, $0.0) } }
+        let drills = holes.map(add)
+        for ids in drills { holeEdges += hole(ids) }
+        let backs = cavities.map { c -> (c: BackCavity, inner: [Int], cover: [Int]) in
+            let inner = add(c.inner)
+            return (c, inner, c.recess > 0 ? add(c.cover) : inner)
+        }
+        var backLimit: [Int: Double] = [:], backHoles: [(Int, Int)] = []
+        for b in backs {
+            for i in b.c.holes { for id in drills[i] { limit[id] = b.c.roof - 1 } }
+            for id in b.cover { backLimit[id] = b.c.recess > 0 ? b.c.recess - 0.3 : T - b.c.roof - 2 }
+            backHoles += hole(b.cover)
+        }
+        let open = drills.indices.filter { i in !backs.contains { $0.c.holes.contains(i) } }
+        for i in open { backHoles += hole(drills[i]) }
         let outlineEdges = zip(ov.outerRing, ov.outerRing.dropFirst() + [ov.outerRing[0]]).map { ($0, $1) }
         guard var topTris = ov.fill(ov.outside + holeEdges),
               let pocketTris = ov.fill(hasPocket ? ov.inside : []),
-              var bottomTris = ov.fill(outlineEdges) else { return nil }
+              var bottomTris = ov.fill(outlineEdges + backHoles) else { return nil }
         var pts = ov.pts
         if let scoop { refine(&topTris, &pts, maxLen: 2, active: { scoop($0) > 0 }) }   // before the crease, which it could undo
         // The scoop ends on a line of mesh edges, not across the middle of triangles.
@@ -82,7 +130,12 @@ extension BodyGeometry {
         // Heights. The back never comes up to within 1.5 mm of a floor, nor 2 mm of the top.
         var floors: [([P], Double)] = rims.map { (r: (ids: [Int], depth: Double)) in (r.ids.map { pts[$0] }, r.depth) }
         if hasPocket { floors.append((Q, D)) }
-        func topZ(_ id: Int) -> Double { -max(0, min(top?(pts[id]) ?? 0, limit[id] ?? T - 4, T - 4)) }
+        func topZ(_ id: Int) -> Double {
+            guard let want = top?(pts[id]), want > 0 else { return 0 }
+            // Over a cavity the top never comes down to within 1 mm of it.
+            let roof = backs.first { Geometry2D.contains($0.c.inner, pts[id]) || Geometry2D.ringDistance($0.c.inner, pts[id]) < 2 }?.c.roof
+            return -max(0, min(want, limit[id] ?? T - 4, T - 4, roof.map { $0 - 1 } ?? T))
+        }
         func bottomZ(_ id: Int) -> Double {
             guard let back else { return -T }
             let p = pts[id]
@@ -91,16 +144,19 @@ extension BodyGeometry {
             if want > 0 {
                 for (r, d) in floors where Geometry2D.contains(r, p) || Geometry2D.ringDistance(r, p) < 4 { most = min(most, T - d - 1.5) }
             }
-            return -T + max(0, min(want, most))
+            return -T + max(0, min(want, most, backLimit[id] ?? T))
         }
 
         var m = IndexedMesh()
-        // One vertex per (point, level): 0 top, 1 pocket floor, 2 bottom, 3 and up the rout floors.
+        // One vertex per (point, level): 0 top, 1 pocket floor, 2 bottom, 3 and up the rout floors, and from
+        // `cavityLevel` each back cavity's ledge and ceiling.
+        let cavityLevel = 3 + rims.count
         var index: [Int: Int32] = [:]
         func v(_ id: Int, _ level: Int) -> Int32 {
-            let k = id * 16 + level
+            let k = id * 256 + level
             if let i = index[k] { return i }
-            let z = level == 0 ? topZ(id) : level == 1 ? -D : level == 2 ? bottomZ(id) : -rims[level - 3].depth
+            let z = level == 0 ? topZ(id) : level == 1 ? -D : level == 2 ? bottomZ(id) : level < cavityLevel ? -rims[level - 3].depth
+                : (level - cavityLevel) % 2 == 0 ? -T + backs[(level - cavityLevel) / 2].c.recess : -backs[(level - cavityLevel) / 2].c.roof
             let i = Int32(m.vertices.count)
             m.vertices.append(SIMD3(pts[id].x, pts[id].y, z))
             index[k] = i
@@ -118,7 +174,7 @@ extension BodyGeometry {
         }
         // Where the outline meets the pocket the full-height wall has a corner at the floor's level.
         let crossings = O.count + Q.count
-        func isCrossing(_ i: Int) -> Bool { hasPocket && i >= crossings && i < ov.pts.count - rims.reduce(0) { $0 + $1.ids.count } }
+        func isCrossing(_ i: Int) -> Bool { hasPocket && i >= crossings && i < routEnd - rims.reduce(0) { $0 + $1.ids.count } }
         for (a, b) in ov.oOut {
             switch (isCrossing(a), isCrossing(b)) {
             case (false, false): wall(a, b, lo: 2, hi: 0)
@@ -140,6 +196,21 @@ extension BodyGeometry {
             guard flat.count == ids.count - 2 else { return nil }
             for t in flat { tri(v(ids[Int(t.x)], 3 + n), v(ids[Int(t.y)], 3 + n), v(ids[Int(t.z)], 3 + n)) }
             for k in ids.indices { wall(ids[(k + 1) % ids.count], ids[k], lo: 3 + n, hi: 0) }
+        }
+        for i in open { for (a, b) in hole(drills[i]) { wall(a, b, lo: 2, hi: 0) } }
+        for (n, b) in backs.enumerated() {
+            let ledge = cavityLevel + 2 * n, ceiling = ledge + 1
+            guard let roof = ov.fill(forward(b.inner) + b.c.holes.flatMap { hole(drills[$0]) }) else { return nil }
+            for t in roof { tri(v(t.x, ceiling), v(t.z, ceiling), v(t.y, ceiling)) }
+            for i in b.c.holes { for (p, q) in hole(drills[i]) { wall(p, q, lo: ceiling, hi: 0) } }
+            if b.c.recess > 0 {
+                guard let shelf = ov.fill(forward(b.cover) + hole(b.inner)) else { return nil }
+                for t in shelf { tri(v(t.x, ledge), v(t.z, ledge), v(t.y, ledge)) }
+                for (p, q) in hole(b.cover) { wall(p, q, lo: 2, hi: ledge) }
+                for (p, q) in hole(b.inner) { wall(p, q, lo: ledge, hi: ceiling) }
+            } else {
+                for (p, q) in hole(b.inner) { wall(p, q, lo: 2, hi: ceiling) }
+            }
         }
         return m.isWatertight ? m : nil
     }

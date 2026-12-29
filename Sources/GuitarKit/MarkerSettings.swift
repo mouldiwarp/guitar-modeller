@@ -88,8 +88,9 @@ public struct InlayArtwork: Sendable, Equatable, Codable {
 
 public struct InlayPlacement: Sendable, Equatable, Codable {
     public var artwork: InlayArtwork?
-    public var width = 40.0
-    public var height = 20.0
+    /// The bundled default design at the size it starts at, 50 mm tall across the board.
+    public var width = 15.3
+    public var height = 50.0
     public var lockAspect = true
     /// Fret space the inlay is centred on (the 12th).
     public var fret = 12

@@ -32,6 +32,14 @@ public struct BodyShape: Codable, Equatable, Sendable, Identifiable {
     /// The scoop out of the top along the treble cutaway (see `AccessField`).
     public var access: Carve?
     public var bridge: BridgeMarker?
+    /// Knobs and switches on the top, and the cavity behind them (nil: only their holes, right through the body).
+    public var controls: [BodyControl]?
+    public var cavity: ControlCavity?
+    /// Cavities shaped by hand: each one's handles, which a smooth closed curve runs through as it does for the outline.
+    /// The controls inside one use it; the rest get an automatic one.
+    public var cavityShapes: [[SIMD2<Double>]]?
+    /// Half circles on the edge of the cavities' covers.
+    public var coverLugs: [CoverLug]?
 
     public init(name: String, inspiredBy: String = "", points: [SIMD2<Double>], thickness: Double = 45) {
         self.name = name; self.inspiredBy = inspiredBy; self.points = points; self.thickness = thickness
