@@ -17,7 +17,7 @@ Four steps, in order: **1 Fretboard → 2 Body → 3 Neck → 4 Guitar**, with a
 | **Fretboard Defaults** | | ⌘9 | Starting values for the board, CNC jobs and machine. |
 | **Neck Defaults** | | ⌘0 | Starting values for the neck, with the board's values shown locked. |
 
-Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer; 2.2 added the Body Designer and the assembled Guitar view; 2.3 added the bridge line, pickup routs, forearm and belly carves and the adjustable heel curve. 2.4 added woods, finishes, hardware, RAL colours and the paint order; 3.0 renamed the app **Guitar Modeller**. Earlier versions were Neck Modeller (2.x) and Fretboard Modeller (1.x): their `.fretboard` projects still open, and on first launch their saved defaults and body library are copied across, leaving the old files untouched.
+Version 2.0 added the neck; 2.1 added the neck pocket toolpath, CNC fret slots and the Fender nut slot and end chamfer; 2.2 added the Body Designer and the assembled Guitar view; 2.3 added the bridge line, pickup routs, forearm and belly carves and the adjustable heel curve. 2.4 added woods, finishes, hardware, RAL colours and the paint order; 3.0 renamed the app **Guitar Modeller**; 3.1 added knobs, switches and control cavities (in the back, or a Telecaster-style plate on the top), a breakout drawing for each pickup rout, measuring, the treble access carve and carve handles on the outline. Earlier versions were Neck Modeller (2.x) and Fretboard Modeller (1.x): their `.fretboard` projects still open, and on first launch their saved defaults and body library are copied across, leaving the old files untouched.
 
 A full illustrated walk-through is in [`docs/Guitar-Modeller-User-Guide.pdf`](docs/Guitar-Modeller-User-Guide.pdf).
 
@@ -57,6 +57,8 @@ The body outline is made in the same frame as the board, with the board and neck
 - **Measuring:** MEASURE gives the distance between two points clicked on the photo or the outline, with a crosshair pointer; drag either point to correct it, snapping square within 10° (Shift to move freely). Type the real distance (the string spacing at the bridge, say) and SET SCALE FROM THIS scales the photo and its outline to it.
 - **Editing and export:** drag, add, delete or box-select points; keep outlines in a library; see the body in 3D with the neck pocket cut; export STL, SVG or DXF.
 - **Bridge, pickups, controls and carves:** the saddle line at the scale length (the heel stays put on the body, so most of a change in scale goes to the nut); humbucker, P90 or single-coil routs in any combination at neck, middle and bridge, dragged, slid or typed into place by the distance from the scale line or from the heel pocket; a breakout drawing of each rout to check and edit its size and shape; volume, tone and toggle switch holes drilled right through from the top, or a blade switch's slot and screw holes at any angle, with a control cavity and cover ledge in the back that follow them, or that you shape by hand with handles on its edge, and half circles of wood left standing in it, level with the ledge, for the cover's magnets or screws; or a Telecaster-style control plate over a cavity in the top; forearm, belly and treble-cutaway access carves, adjusted with sliders or by dragging their lines and handles on the outline. The starting rout sizes are typical values: check them against your pickups.
+
+![Control plate](docs/img/body-plate.png)
 
 ## Guitar
 ![Guitar](docs/img/guitar.png)
@@ -150,7 +152,7 @@ Requires macOS 13+ and a Swift 5.9+ toolchain (Command Line Tools are enough).
 
 ```sh
 xcrun notarytool store-credentials "gm-notary" --apple-id YOU@EXAMPLE.COM --team-id TEAMID --password APP-SPECIFIC-PASSWORD   # once
-SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.guitarmodeller ./scripts/release.sh 3.0.0
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" BUNDLE_ID=com.example.guitarmodeller ./scripts/release.sh 3.1.0
 ```
 
 Instead of a keychain profile, notarization can use an App Store Connect API key: set `NOTARY_KEY_PATH`, `NOTARY_KEY_ID` and `NOTARY_ISSUER_ID`.

@@ -9,7 +9,7 @@ DEST="${1:-$HOME/Applications}"
 # the bundle identifier. With none of these set it makes an ad-hoc signed, single-architecture local build.
 SIGN="${SIGN_IDENTITY:--}"
 BUNDLE_ID="${BUNDLE_ID:-local.guitar.modeller}"
-VERSION="${VERSION:-3.0.0}"
+VERSION="${VERSION:-3.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
 APP="$DEST/Guitar Modeller.app"
 
