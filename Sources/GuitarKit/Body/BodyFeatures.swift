@@ -426,7 +426,7 @@ public struct CarveField: Sendable {
 }
 
 extension BodyShape {
-    public var hasFeatures: Bool { !(pickups ?? []).isEmpty || (forearm?.depth ?? 0) > 0 || (belly?.depth ?? 0) > 0 || (access?.depth ?? 0) > 0 || !(controls ?? []).isEmpty }
+    public var hasFeatures: Bool { !(pickups ?? []).isEmpty || (forearm?.depth ?? 0) > 0 || (belly?.depth ?? 0) > 0 || (access?.depth ?? 0) > 0 || !(controls ?? []).isEmpty || plate != nil }
 
     public subscript(slot: Pickup.Slot) -> Pickup? {
         get { pickups?.first { $0.slot == slot } }
@@ -489,6 +489,11 @@ extension BodyShape {
         let ring = BodyGeometry.counterClockwise(outline())
         let plan = controlPlan(outline: ring, blocked: (pickups ?? []).map { $0.ring(board: L, bassSide: bassSide) })
         for r in plan.drills.flatMap(\.rings) { out.append(PlanLine(layer: "CONTROL_HOLES", points: r, closed: true)) }
+        if let p = plan.plate {
+            out.append(PlanLine(layer: "CONTROL_PLATE", points: p.plate.outline, closed: true))
+            out.append(PlanLine(layer: "CONTROL_PLATE_CAVITY", points: p.plate.cavity, closed: true))
+            for r in p.plate.screwRings { out.append(PlanLine(layer: "CONTROL_PLATE_SCREWS", points: r, closed: true)) }
+        }
         for c in plan.cavities {
             out.append(PlanLine(layer: "CONTROL_CAVITY", points: c.inner, closed: true))
             if (cavity?.recess ?? 0) >= 0.1 { out.append(PlanLine(layer: "CAVITY_COVER", points: c.cover, closed: true)) }

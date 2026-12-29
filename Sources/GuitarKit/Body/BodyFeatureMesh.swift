@@ -20,7 +20,7 @@ extension BodyShape {
                                     holes: holes.indices.filter { c.drills.contains(holes[$0].drill) })
         }
         return BodyGeometry.featureSolid(outline: ring, thickness: thickness, pocket: pocket, depth: depth,
-                                         routs: routs.map { ($0.ring, $0.pickup.depth) },
+                                         routs: routs.map { ($0.ring, $0.pickup.depth) } + (controls.plate?.routs.map { ($0.ring, $0.depth) } ?? []),
                                          holes: holes.map(\.ring), cavities: cavities,
                                          top: fields.top.map { f in { f.depth(at: $0) } }, crease: fields.top?.line,
                                          scoop: fields.access.map { f in { f.depth(at: $0) } }, scoopLine: fields.access?.boundary() ?? [],

@@ -236,7 +236,7 @@ struct HardwareControls: View {
                 ForEach(MetalFinish.allCases, id: \.self) { m in Button(m.title) { project.hardware.bridgeFinish = m } }
             }
         }
-        if !(project.body.shape?.controls ?? []).isEmpty {
+        if !(project.body.shape?.controls ?? []).isEmpty || project.body.shape?.plate != nil {
             choice("Knobs", project.hardware.knobStyle.title) {
                 ForEach(KnobStyle.allCases, id: \.self) { k in Button(k.title) { project.hardware.knobs = k } }
             }

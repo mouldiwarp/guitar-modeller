@@ -111,6 +111,8 @@ public struct Hardware: Codable, Equatable, Sendable {
 
 public enum HardwareMaterial: Hashable, Sendable {
     case metal(MetalFinish)
+    /// The same metal as a broad flat sheet, which catches far more light than a knob or a screw.
+    case sheet(MetalFinish)
     case plastic(RGB)
     case bone, winding
 }
@@ -401,13 +403,21 @@ public struct HardwareModel: Sendable {
 
     /// A knob or a switch on each control that the body has a hole for.
     public func controls(_ style: KnobStyle) -> [HardwarePart] {
-        guard let body, let all = body.controls, !all.isEmpty, style != .off else { return [] }
+        guard let body, style != .off, body.plate != nil || !(body.controls ?? []).isEmpty else { return [] }
+        let all = body.controls ?? []
         let ring = BodyGeometry.counterClockwise(body.outline())
         let fields = body.carveFields(board: L, outline: ring, bassSide: bassSide)
         var b = HardwareBuilder()
-        for c in all where Geometry2D.contains(ring, c.at) {
-            // On the wood, where a carve has lowered it.
-            let z = -max(fields.top?.depth(at: c.at) ?? 0, fields.access?.depth(at: c.at) ?? 0)
+        func wood(_ p: SIMD2<Double>) -> Double { -max(fields.top?.depth(at: p) ?? 0, fields.access?.depth(at: p) ?? 0) }
+        var standing = all.filter { Geometry2D.contains(ring, $0.at) }.map { ($0, wood($0.at)) }
+        if let p = body.plate, Geometry2D.contains(ring, p.at) {
+            let finish = style.metal ?? .nickel, metal = HardwareMaterial.metal(finish), z = wood(p.at), top = z + 1.3
+            b.slab(p.outline, z, top, .sheet(finish), ease: 0.3)
+            for s in p.screwPlaces { b.disc(s, top, top + 1.2, radius: 3, metal) }
+            for c in p.parts where c.kind == .blade { b.slab(c.ring, top, top + 0.06, .plastic(RGB(0.03, 0.03, 0.03)), ease: 0.01) }
+            standing += p.parts.map { ($0, top) }
+        }
+        for (c, z) in standing {
             switch c.kind {
             case .volume, .tone: knob(c.at, z, style, &b)
             case .toggle: toggle(c.at, z, style, &b)

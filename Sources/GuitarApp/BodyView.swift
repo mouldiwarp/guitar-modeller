@@ -286,7 +286,7 @@ final class BodyEditor: ObservableObject {
     /// Pointer position over the canvas (nil when not over it), for wheel zoom and keys.
     var hover: CGPoint?
 
-    enum Drag { case point(Int), group(CGPoint, [Int: BP]), box(CGPoint, Set<Int>), pan(CGPoint), pickup(Pickup.Slot, CGPoint, Double), control(UUID, CGPoint, BP), cavity(CavityGrab), lug(UUID, CGPoint, BP, moved: Bool), bevelMove(CGPoint, BP), bevelTurn(BP, Double), belly(Carve.Grip, CGPoint, Carve), access(Carve.Grip, CGPoint, AccessField), measure(Int, CGSize), ignore }
+    enum Drag { case point(Int), group(CGPoint, [Int: BP]), box(CGPoint, Set<Int>), pan(CGPoint), pickup(Pickup.Slot, CGPoint, Double), control(UUID, CGPoint, BP), cavity(CavityGrab), lug(UUID, CGPoint, BP, moved: Bool), plate(CGPoint, BP, moved: Bool), plateTurn(moved: Bool), bevelMove(CGPoint, BP), bevelTurn(BP, Double), belly(Carve.Grip, CGPoint, Carve), access(Carve.Grip, CGPoint, AccessField), measure(Int, CGSize), ignore }
     var drag: Drag?
 
     /// A handle of a control cavity. An automatic cavity (`shape` nil) becomes one shaped by hand once the handle moves.
@@ -309,7 +309,7 @@ final class BodyEditor: ObservableObject {
     }
 
     /// The outline before a change; `scale` is set when the photo's scale changed with it.
-    private struct UndoStep { var id: UUID, points: [BP], scale: Double??, measure: [BP]? = nil, controls: [BodyControl]?? = nil, cavities: [[BP]]?? = nil, lugs: [CoverLug]?? = nil, slide = 0.0 }
+    private struct UndoStep { var id: UUID, points: [BP], scale: Double??, measure: [BP]? = nil, controls: [BodyControl]?? = nil, cavities: [[BP]]?? = nil, lugs: [CoverLug]?? = nil, plate: ControlPlate?? = nil, slide = 0.0 }
     private var undoStack: [UndoStep] = []
     var canUndo: Bool { !undoStack.isEmpty }
     weak var project: ProjectController?
@@ -602,7 +602,7 @@ final class BodyEditor: ObservableObject {
     /// Before a knob or switch is dragged, or a cavity's shape is changed.
     func pushControls(_ shape: BodyShape) {
         push(UndoStep(id: shape.id, points: shape.points, scale: nil, controls: .some(shape.controls), cavities: .some(shape.cavityShapes),
-                      lugs: .some(shape.coverLugs)))
+                      lugs: .some(shape.coverLugs), plate: .some(shape.plate)))
     }
 
     private func push(_ step: UndoStep) {
@@ -620,6 +620,7 @@ final class BodyEditor: ObservableObject {
             let slid = BP(project.bodySlide - step.slide, 0)
             project.body.shape?.points = step.points.map { $0 + slid }
             if let c = step.controls { project.body.shape?.controls = c?.map { var k = $0; k.at += slid; return k } }
+            if let p = step.plate { project.body.shape?.plate = p.map { var k = $0; k.at += slid; return k } }
             if let c = step.lugs { project.body.shape?.coverLugs = c?.map { var l = $0; if l.control == nil { l.at += slid }; return l } }
             if let c = step.cavities { project.body.shape?.cavityShapes = c?.map { $0.map { $0 + slid } } }
             if let scale = step.scale { knownScale = scale; measure[.outline] = step.measure?.map { $0 + slid } }
@@ -677,9 +678,10 @@ final class BodyEditor: ObservableObject {
 
     func scaleOutline(_ shape: BodyShape, by k: Double, xLastFret: Double, undoScale: Double?? = nil) {
         push(UndoStep(id: shape.id, points: shape.points, scale: undoScale, measure: measure[.outline], controls: .some(shape.controls),
-                      cavities: .some(shape.cavityShapes), lugs: .some(shape.coverLugs)))
+                      cavities: .some(shape.cavityShapes), lugs: .some(shape.coverLugs), plate: .some(shape.plate)))
         project?.body.shape?.points = BodyGeometry.scaled(shape.points, by: k, about: BP(xLastFret, 0))
         project?.body.shape?.controls = shape.controls?.map { var c = $0; c.at = BP(xLastFret, 0) + (c.at - BP(xLastFret, 0)) * k; return c }
+        if let p = shape.plate { project?.body.shape?.plate?.at = BP(xLastFret, 0) + (p.at - BP(xLastFret, 0)) * k }
         project?.body.shape?.coverLugs = shape.coverLugs?.map { l in
             var k2 = l
             k2.at = l.control == nil ? BP(xLastFret, 0) + (l.at - BP(xLastFret, 0)) * k : l.at * k
@@ -906,7 +908,7 @@ struct BodyView: View {
                 .disabled(editor.photo == nil)
                 .help("Show the photo faintly under the outline (this session only; photos are never saved)")
             Text(editor.measuring && editor.mode != .model ? "Click two points, then drag either to adjust it (⇧ for no snapping) · zoom in for accuracy · scroll to zoom · Esc to finish"
-                 : editor.mode == .outline ? "Drag points, pickups, controls, the cavity's handles and the carves' lines · ⇧-drag a box to pick several · double-click an edge to add · click the cavity's outer line for a half circle · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
+                 : editor.mode == .outline ? "Drag points, pickups, controls, the control plate, the cavity's handles and the carves' lines · ⇧-drag a box to pick several · double-click an edge to add · click the cavity's outer line for a half circle · ⌥-click or Delete to remove · ⌘Z undo · scroll to zoom"
                  : editor.mode == .model ? "Drag to orbit · ⌘-scroll or pinch to zoom · click two points to measure · FIT to reset"
                                          : "Click to place the current point · drag to pan · scroll to zoom")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1).minimumScaleFactor(0.7)
@@ -2057,6 +2059,19 @@ struct BodyCanvas: View {
                     }
                 }
             }
+            if let c = controls.plate {
+                let bad = c.problem != nil
+                func path(_ r: [BP]) -> Path { var p = Path(); p.addLines(r.map(xf.v)); p.closeSubpath(); return p }
+                ctx.fill(path(c.plate.outline), with: .color((bad ? Theme.danger : Theme.offwhite).opacity(0.10)))
+                ctx.stroke(path(c.plate.outline), with: .color(bad ? Theme.danger : Theme.offwhite), lineWidth: 1.4)
+                ctx.stroke(path(c.plate.cavity), with: .color(bad ? Theme.danger : Theme.haze), style: StrokeStyle(lineWidth: 1.2, dash: [5, 3]))
+                for r in c.plate.screwRings { ctx.stroke(path(r), with: .color(bad ? Theme.danger : Theme.offwhite), lineWidth: 1.2) }
+                for part in c.plate.parts {
+                    for r in part.rings { ctx.stroke(path(r), with: .color(Theme.dim), lineWidth: 1) }
+                    if part.kind != .blade { ctx.stroke(path(part.component), with: .color(Theme.dim), style: StrokeStyle(lineWidth: 1, dash: [1.5, 2.5])) }
+                }
+                squareHandle(ctx, at: xf.v(c.plate.at + c.plate.along * c.plate.length / 2), bad ? Theme.danger : Theme.offwhite)
+            }
             // The control cavity, dashed for being on the back, and the holes with the knobs' size round them.
             for c in controls.cavities {
                 let color = c.problem == nil ? Theme.haze : Theme.danger
@@ -2203,6 +2218,8 @@ struct BodyCanvas: View {
                     editor.selected = i
                     editor.drag = .point(i)
                 }
+            } else if flags.isDisjoint(with: [.shift, .option]), !editor.boxMode, let d = plateGrab(g.startLocation, xf: xf) {
+                editor.drag = d
             } else if !flags.contains(.shift), !editor.boxMode, let l = lugGrab(g.startLocation, xf: xf) {
                 if flags.contains(.option) {
                     if let s = project.body.shape { editor.pushControls(s) }
@@ -2248,6 +2265,25 @@ struct BodyCanvas: View {
             guard let i = project.body.shape?.controls?.firstIndex(where: { $0.id == id }) else { return }
             let p = from + xf.b(g.location) - xf.b(start)
             project.body.shape?.controls?[i].at = BP((p.x * 10).rounded() / 10, (p.y * 10).rounded() / 10)
+        case .plate(let start, let from, let moved):
+            guard let s = project.body.shape, s.plate != nil else { return }
+            if !moved {
+                guard hypot(g.translation.width, g.translation.height) > 2 else { return }
+                editor.pushControls(s)
+                editor.drag = .plate(start, from, moved: true)
+            }
+            let p = from + xf.b(g.location) - xf.b(start)
+            project.body.shape?.plate?.at = BP((p.x * 10).rounded() / 10, (p.y * 10).rounded() / 10)
+        case .plateTurn(let moved):
+            guard let s = project.body.shape, let plate = s.plate else { return }
+            if !moved {
+                guard hypot(g.translation.width, g.translation.height) > 2 else { return }
+                editor.pushControls(s)
+                editor.drag = .plateTurn(moved: true)
+            }
+            let v = xf.b(g.location) - plate.at
+            guard simd_length(v) > 5 else { return }
+            project.body.shape?.plate?.angle = (atan2(v.y, v.x) * 180 / .pi * 2).rounded() / 2
         case .lug(let id, let start, let from, let moved):
             guard let s = project.body.shape else { return }
             if !moved {
@@ -2296,6 +2332,15 @@ struct BodyCanvas: View {
         default:
             break
         }
+    }
+
+    /// The control plate: the square at its neck end turns it, anywhere else on it moves it.
+    private func plateGrab(_ q: CGPoint, xf: CanvasXf) -> BodyEditor.Drag? {
+        guard let p = project.body.shape?.plate else { return nil }
+        let end = xf.v(p.at + p.along * p.length / 2)
+        if hypot(end.x - q.x, end.y - q.y) < 9 { return .plateTurn(moved: false) }
+        // A knob or switch of its own that has been put over the plate can still be picked up.
+        return Geometry2D.contains(p.outline, xf.b(q)) && control(at: q, xf: xf) == nil ? .plate(q, p.at, moved: false) : nil
     }
 
     // MARK: The control cavity's handles

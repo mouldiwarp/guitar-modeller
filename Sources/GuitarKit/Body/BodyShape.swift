@@ -40,6 +40,8 @@ public struct BodyShape: Codable, Equatable, Sendable, Identifiable {
     public var cavityShapes: [[SIMD2<Double>]]?
     /// Half circles on the edge of the cavities' covers.
     public var coverLugs: [CoverLug]?
+    /// A Telecaster-style control plate on the top, over its own cavity.
+    public var plate: ControlPlate?
 
     public init(name: String, inspiredBy: String = "", points: [SIMD2<Double>], thickness: Double = 45) {
         self.name = name; self.inspiredBy = inspiredBy; self.points = points; self.thickness = thickness

@@ -188,10 +188,11 @@ public struct ControlPlan: Sendable {
     public var drills: [Drill] = []
     public var cavities: [Cavity] = []
     public var lugs: [Lug] = []
+    public var plate: Plate?
     /// Worth knowing, though it is cut.
     public var notes: [String] = []
     public init() {}
-    public var warnings: [String] { drills.compactMap(\.problem) + cavities.compactMap(\.problem) + lugs.compactMap(\.problem) + notes }
+    public var warnings: [String] { drills.compactMap(\.problem) + cavities.compactMap(\.problem) + lugs.compactMap(\.problem) + [plate?.problem].compactMap { $0 } + notes }
 }
 
 extension BodyShape {
@@ -201,6 +202,7 @@ extension BodyShape {
         controls = controls?.map { var c = $0; c.at += d; return c }
         cavityShapes = cavityShapes?.map { $0.map { $0 + d } }
         coverLugs = coverLugs?.map { var l = $0; if l.control == nil { l.at += d }; return l }
+        plate?.at += d
     }
 
     /// Takes a control off, and a cavity (with its half circles) that was only there for it.
@@ -235,7 +237,15 @@ extension BodyShape {
         typealias P = SIMD2<Double>
         var plan = ControlPlan()
         let all = controls ?? []
-        guard !all.isEmpty, ring.count > 2 else { return plan }
+        guard ring.count > 2 else { return plan }
+        var blocked = blocked
+        if let plate {
+            let p = platePlan(plate, outline: ring, blocked: blocked, top: top, back: back)
+            plan.plate = p.plate
+            plan.notes += p.notes
+            if p.plate.problem == nil { blocked.append(plate.outline) }
+        }
+        guard !all.isEmpty else { return plan }
         func inside(_ r: [P], by gap: Double) -> Bool {
             Geometry2D.densify(ring: r, maxLen: 2).allSatisfy { Geometry2D.contains(ring, $0) && Geometry2D.ringDistance(ring, $0) >= gap }
         }
@@ -253,7 +263,7 @@ extension BodyShape {
             if !d.rings.allSatisfy({ inside($0, by: 2) }) {
                 d.problem = "\(name): off the body or too near its edge, \(cut)."
             } else if blocked.contains(where: { b in d.rings.contains { meets($0, b, gap: 1.5) } }) {
-                d.problem = "\(name): runs into the neck pocket or a pickup rout, \(cut)."
+                d.problem = "\(name): runs into the neck pocket, a pickup rout or the control plate, \(cut)."
             } else if d.rings.dropFirst().contains(where: { meets($0, d.rings[0], gap: 1) }) {
                 d.problem = "\(name): its screw holes run into its slot, \(cut). Set the screws further apart, or shorten the slot."
             } else if plan.drills.contains(where: { o in o.problem == nil && d.rings.contains { a in o.rings.contains { meets(a, $0, gap: 1) } } }) {
@@ -279,7 +289,7 @@ extension BodyShape {
             } else if !inside(c.cover, by: 2) {
                 c.problem = "Control cavity: it comes too near the edge of the body, so it is not cut. \(fix)"
             } else if blocked.contains(where: { meets(inner, $0, gap: 2) }) {
-                c.problem = "Control cavity: it runs into the neck pocket or a pickup rout, so it is not cut. " + (c.shape == nil ? "Move the controls away, or make it smaller." : fix)
+                c.problem = "Control cavity: it runs into the neck pocket, a pickup rout or the control plate, so it is not cut. " + (c.shape == nil ? "Move the controls away, or make it smaller." : fix)
             } else if plan.cavities.contains(where: { $0.problem == nil && meets(c.cover, $0.cover, gap: 1) }) {
                 c.problem = "Control cavity: it runs into another cavity, so it is not cut. Move its controls, or drag the other's handles round them."
             } else {
@@ -365,7 +375,7 @@ extension BodyShape {
         typealias P = SIMD2<Double>
         let ring = BodyGeometry.counterClockwise(outline(perSpan: 8)), b = Geometry2D.bounds([ring]), treble = -bassSide
         let x0 = (bridge ?? BridgeMarker()).x(L), v = cavity ?? ControlCavity(), others = controls ?? []
-        let knobs = others.filter { !$0.kind.isSwitch }.count
+        let knobs = others.filter { !$0.kind.isSwitch }.count, blocked = blocked + (plate.map { [$0.outline] } ?? [])
         let wish = kind.isSwitch ? P(x0 + 45, treble * 85) : P(x0 + 12 - 38 * Double(knobs), treble * (72 + 8 * Double(knobs)))
         // Well inside a cavity shaped by hand, or far enough off for one of its own.
         let walls = (cavityShapes ?? []).map(ControlCavity.wall)

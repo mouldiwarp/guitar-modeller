@@ -12,6 +12,7 @@ struct BodyFeatureSections: View {
             bridgeSection
             pickupSection
             ControlSection(editor: editor)
+            PlateSection(editor: editor)
             carveSection
         }
     }
@@ -320,6 +321,77 @@ private struct ControlSection: View {
             SliderValueBox(value: value, range: range, decimals: 1, unit: "mm")
         }
         .help(help)
+    }
+}
+
+/// A Telecaster-style control plate and the cavity under it.
+private struct PlateSection: View {
+    @EnvironmentObject var store: ModelStore
+    @EnvironmentObject var project: ProjectController
+    let editor: BodyEditor
+
+    private var plate: ControlPlate? { project.body.shape?.plate }
+    private var bassSide: Double { BodyTrace.bassSign(trebleOnPlusY: store.markers.strings.trebleOnPlusY) }
+    private var saddle: Double { (project.body.shape?.bridge ?? BridgeMarker()).x(store.layout) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionLabel("Telecaster control plate")
+            LampCheck(text: "Control plate and cavity (top)", on: Binding(get: { plate != nil }, set: { $0 ? add() : remove() }))
+            if let p = plate {
+                HStack(spacing: 4) {
+                    LatchButton(title: "SWITCH AT NECK END", on: !p.reversed, height: 20) { project.body.shape?.plate?.reversed = false }
+                    LatchButton(title: "REVERSED", on: p.reversed, height: 20) { project.body.shape?.plate?.reversed = true }
+                }
+                field("From saddle line", get: { $0.at.x - saddle }, set: { $0.at.x = $1 + saddle })
+                field("From centre line", get: { -$0.at.y * bassSide }, set: { $0.at.y = -$1 * bassSide })
+                    .help("Above zero on the treble side, below zero on the bass side.")
+                field("Angle", unit: "°", get: { -$0.angle * bassSide }, set: { $0.angle = clamp(-$1 * bassSide, -180...180) })
+                    .help("0 is in line with the strings. Above zero turns its neck end toward the treble side.")
+                field("Cavity depth", get: { $0.depth }, set: { $0.depth = clamp($1, ControlPlate.depths) })
+                    .help("From the top. At least 4 mm of wood is always left under it.")
+                field("Cavity length", get: { $0.cavityLength }, set: { $0.cavityLength = clamp($1, ControlPlate.lengths) })
+                field("Cavity width", get: { $0.cavityWidth }, set: { $0.cavityWidth = clamp($1, ControlPlate.widths) })
+                field("Plate length", get: { $0.length }, set: { $0.length = clamp($1, ControlPlate.lengths) })
+                field("Plate width", get: { $0.width }, set: { $0.width = clamp($1, ControlPlate.widths) })
+                field("Between screws", get: { $0.screws }, set: { $0.screws = clamp($1, ControlPlate.lengths) })
+                field("Pilot hole", get: { $0.screwHole }, set: { $0.screwHole = clamp($1, ControlPlate.screwHoles) })
+                LatchButton(title: "STANDARD SIZES", on: false, height: 20) { change { $0.resetSizes() } }
+                Text("A standard plate, 160 x 32 mm with 149.2 mm between its screws, over a cavity cut from the top. The switch and pots hang from the plate, so they need no holes in the body. Drag it on the outline, or the square at its neck end to turn it. Plates differ by a millimetre or so: check yours.")
+                    .font(.system(size: 10.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func clamp(_ v: Double, _ r: ClosedRange<Double>) -> Double { min(r.upperBound, max(r.lowerBound, v)) }
+
+    private func field(_ title: String, unit: String = "mm", get: @escaping (ControlPlate) -> Double, set: @escaping (inout ControlPlate, Double) -> Void) -> some View {
+        NumberField(title: title, value: Binding(get: { plate.map { (get($0) * 100).rounded() / 100 + 0 } ?? 0 }, set: { v in   // + 0: never "-0"
+            guard var p = plate else { return }
+            set(&p, v)
+            project.body.shape?.plate = p
+        }), unit: unit)
+    }
+
+    private func change(_ edit: (inout ControlPlate) -> Void) {
+        guard let s = project.body.shape, var p = s.plate else { return }
+        editor.pushControls(s)
+        edit(&p)
+        project.body.shape?.plate = p
+    }
+
+    private func add() {
+        guard let s = project.body.shape else { return }
+        editor.pushControls(s)
+        let pocket = NeckPocketToolpath.region(board: store.layout, neck: project.neck, project.pocket, body: s)
+        let blocked = (s.pickups ?? []).map { $0.ring(board: store.layout, bassSide: bassSide) } + [pocket]
+        project.body.shape?.plate = s.placeForPlate(board: store.layout, blocked: blocked, bassSide: bassSide)
+    }
+
+    private func remove() {
+        guard let s = project.body.shape else { return }
+        editor.pushControls(s)
+        project.body.shape?.plate = nil
     }
 }
 
